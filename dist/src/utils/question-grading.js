@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.stripCorrectAnswerFields = exports.shuffleArray = exports.calculateAutoScore = exports.QUIZ_QUESTION_TYPES = void 0;
+exports.stripCorrectAnswerFields = exports.shuffleArray = exports.calculateAutoScore = exports.visualActivityCorrectIds = exports.QUIZ_QUESTION_TYPES = void 0;
 const client_1 = require("@prisma/client");
 exports.QUIZ_QUESTION_TYPES = [
     client_1.QuestionType.SINGLE_CHOICE,
@@ -11,6 +11,21 @@ exports.QUIZ_QUESTION_TYPES = [
     client_1.QuestionType.MATCHING,
     client_1.QuestionType.VISUAL_ACTIVITY,
 ];
+function visualActivityCorrectIds(content) {
+    const ids = new Set();
+    for (const option of Array.isArray(content?.options) ? content.options : []) {
+        if (option?.isCorrect && typeof option.id === 'string')
+            ids.add(option.id);
+    }
+    for (const id of Array.isArray(content?.correctOptionIds)
+        ? content.correctOptionIds
+        : []) {
+        if (typeof id === 'string')
+            ids.add(id);
+    }
+    return ids;
+}
+exports.visualActivityCorrectIds = visualActivityCorrectIds;
 function calculateAutoScore(type, content, answer, maxMarks) {
     if (!answer)
         return null;
@@ -32,9 +47,7 @@ function calculateAutoScore(type, content, answer, maxMarks) {
             return union === 0 ? 0 : (intersection / union) * maxMarks;
         }
         case client_1.QuestionType.VISUAL_ACTIVITY: {
-            const correct = new Set(content.options
-                ?.filter((o) => o.isCorrect)
-                .map((o) => o.id) ?? []);
+            const correct = visualActivityCorrectIds(content);
             const selected = new Set(answer.selectedOptionIds ?? []);
             if (correct.size === 1 && !content.allowMultiple) {
                 const [onlyCorrect] = correct;

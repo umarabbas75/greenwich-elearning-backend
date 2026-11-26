@@ -382,7 +382,17 @@ async function loadPinnedCurriculum(prisma, versionId) {
             ? prisma.section.findMany({ where: { id: { in: allSectionIds } } })
             : Promise.resolve([]),
         allQuizIds.length > 0
-            ? prisma.quiz.findMany({ where: { id: { in: allQuizIds } } })
+            ? prisma.quiz.findMany({
+                where: { id: { in: allQuizIds } },
+                select: {
+                    id: true,
+                    question: true,
+                    options: true,
+                    answer: true,
+                    legacyOrderIndex: true,
+                    createdAt: true,
+                },
+            })
             : Promise.resolve([]),
         allModuleIds.length > 0
             ? prisma.module.findMany({

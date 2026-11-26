@@ -22,6 +22,7 @@ const course_completion_service_1 = require("../course-completion/course-complet
 const assert_imported_course_tree_locked_1 = require("../utils/assert-imported-course-tree-locked");
 const chapter_quiz_1 = require("./chapter-quiz");
 const question_grading_1 = require("../utils/question-grading");
+const quiz_feedback_1 = require("./quiz-feedback");
 const QUIZ_QUESTION_MAX_MARKS = 1;
 const QUIZ_TX_OPTIONS = { maxWait: 5000, timeout: 15000 };
 const QUIZ_CHAPTERS_INCLUDE = {
@@ -46,6 +47,21 @@ const QUIZ_CHAPTERS_INCLUDE = {
         },
     },
 };
+const QUIZ_LIST_SELECT = {
+    id: true,
+    question: true,
+    options: true,
+    answer: true,
+    type: true,
+    content: true,
+    isArchived: true,
+    archivedAt: true,
+    createdAt: true,
+    updatedAt: true,
+    legacyChapterId: true,
+    legacyOrderIndex: true,
+    ...QUIZ_CHAPTERS_INCLUDE,
+};
 let QuizService = QuizService_1 = class QuizService {
     constructor(prisma, config, courseVersionService, courseCompletion) {
         this.prisma = prisma;
@@ -65,6 +81,111 @@ let QuizService = QuizService_1 = class QuizService {
             QuizService_1.logger.error(`Auto-publish failed for course ${courseId} after "${changeNotes}": ${error?.message ?? error}`);
             return null;
         }
+    }
+    async checkReviewLessons(feedback) {
+        if (!feedback || feedback === client_1.Prisma.DbNull)
+            return feedback;
+        const links = (0, quiz_feedback_1.reviewLinks)(feedback);
+        if (links.length === 0)
+            return feedback;
+        const sections = await this.prisma.section.findMany({
+            where: { id: { in: [...new Set(links.map((l) => l.sectionId))] } },
+            select: {
+                id: true,
+                chapter: { select: { module: { select: { courseId: true } } } },
+            },
+        });
+        const courseOf = new Map();
+        for (const section of sections) {
+            const courseId = section.chapter?.module?.courseId;
+            if (courseId)
+                courseOf.set(section.id, courseId);
+        }
+        for (const link of links) {
+            const courseId = courseOf.get(link.sectionId);
+            if (courseId && courseId !== link.courseId) {
+                throw new common_1.BadRequestException('A lesson to review must be a lesson of the course it is set for.');
+            }
+        }
+        if (links.every((link) => courseOf.has(link.sectionId)))
+            return feedback;
+        return (0, quiz_feedback_1.normalizeQuizFeedback)((0, quiz_feedback_1.filterReviewLinks)(feedback, (_courseId, sectionId) => courseOf.has(sectionId)));
+    }
+    async loadReviewLessons(feedbacks, chapterId, knownCourseId) {
+        const lessons = new Map();
+        const hasLinks = feedbacks.some((f) => (0, quiz_feedback_1.reviewLinks)((0, quiz_feedback_1.readQuizFeedback)(f)).length > 0);
+        if (!hasLinks)
+            return { courseId: knownCourseId ?? null, lessons };
+        let courseId = knownCourseId ?? null;
+        if (!courseId) {
+            const chapter = await this.prisma.chapter.findUnique({
+                where: { id: chapterId },
+                select: { module: { select: { courseId: true } } },
+            });
+            courseId = chapter?.module?.courseId ?? null;
+        }
+        if (!courseId)
+            return { courseId, lessons };
+        const ids = [
+            ...new Set(feedbacks.flatMap((f) => (0, quiz_feedback_1.reviewSectionIdsForCourse)(f, courseId))),
+        ];
+        if (ids.length === 0)
+            return { courseId, lessons };
+        const rows = await this.prisma.section.findMany({
+            where: { id: { in: ids }, chapter: { module: { courseId } } },
+            select: {
+                id: true,
+                title: true,
+                chapterId: true,
+                chapter: { select: { title: true, moduleId: true } },
+            },
+        });
+        for (const row of rows) {
+            lessons.set(row.id, {
+                sectionId: row.id,
+                title: row.title,
+                chapterId: row.chapterId,
+                chapterTitle: row.chapter.title,
+                moduleId: row.chapter.moduleId,
+            });
+        }
+        return { courseId, lessons };
+    }
+    async getReviewLessons(courseId, role) {
+        if (role !== 'admin') {
+            throw new common_1.ForbiddenException('Only admins can list review lessons');
+        }
+        const modules = await this.prisma.module.findMany({
+            where: { courseId, isArchived: false },
+            orderBy: { createdAt: 'asc' },
+            select: {
+                title: true,
+                chapters: {
+                    where: { isArchived: false },
+                    orderBy: { createdAt: 'asc' },
+                    select: {
+                        id: true,
+                        title: true,
+                        sections: {
+                            where: { isArchived: false, isActive: true },
+                            orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
+                            select: { id: true, title: true },
+                        },
+                    },
+                },
+            },
+        });
+        return {
+            message: 'Lessons of the course',
+            statusCode: 200,
+            data: modules.flatMap((module) => module.chapters.flatMap((chapter) => chapter.sections.map((section) => ({
+                sectionId: section.id,
+                title: section.title,
+                chapterId: chapter.id,
+                chapterTitle: chapter.title,
+                moduleTitle: module.title,
+            })))),
+        };
     }
     async getQuiz(id, role) {
         try {
@@ -168,7 +289,7 @@ let QuizService = QuizService_1 = class QuizService {
                     this.prisma.quiz.findMany({
                         where,
                         orderBy: { createdAt: 'desc' },
-                        include: QUIZ_CHAPTERS_INCLUDE,
+                        select: QUIZ_LIST_SELECT,
                         ...(paginate ? { skip: (page - 1) * limit, take: limit } : {}),
                     }),
                     this.prisma.quiz.count({ where }),
@@ -291,9 +412,28 @@ let QuizService = QuizService_1 = class QuizService {
                 });
             }
             const isStudentRole = role !== 'admin';
+            const answeredQuizIds = isStudentRole
+                ? quizzes
+                    .filter((item) => (0, quiz_feedback_1.isStoredAnswerComplete)({ type: item.type ?? null }, userAnswers.find((ua) => ua.quizId === item.id)))
+                    .map((item) => item.id)
+                : [];
+            const answerKeys = answeredQuizIds.length > 0
+                ? await this.prisma.quiz.findMany({
+                    where: { id: { in: answeredQuizIds } },
+                    select: {
+                        id: true,
+                        type: true,
+                        answer: true,
+                        content: true,
+                        feedback: true,
+                    },
+                })
+                : [];
+            const review = await this.loadReviewLessons(answerKeys.map((k) => k.feedback), chapterId, courseId);
             const updatedUserQuizData = quizzes?.map((item) => {
                 const userAnswer = userAnswers.find((ua) => ua.quizId === item.id);
                 const isTyped = Boolean(item.type);
+                const answerKey = answerKeys.find((k) => k.id === item.id);
                 return {
                     ...item,
                     content: isTyped && isStudentRole
@@ -304,6 +444,13 @@ let QuizService = QuizService_1 = class QuizService {
                         : Boolean(userAnswer?.answer),
                     isAnswerCorrect: userAnswer?.isAnswerCorrect,
                     studentAnswer: userAnswer?.studentAnswer ?? null,
+                    ...(isStudentRole
+                        ? {
+                            feedback: answerKey && userAnswer
+                                ? (0, quiz_feedback_1.resolveLearnerFeedback)(answerKey, userAnswer, userAnswer.isAnswerCorrect, review.courseId, review.lessons)
+                                : null,
+                        }
+                        : {}),
                 };
             });
             return {
@@ -326,19 +473,32 @@ let QuizService = QuizService_1 = class QuizService {
     }
     async getChapterQuizzesReport(chapterId, userId) {
         try {
-            const quizReport = await this.prisma.quizProgress.findUnique({
-                where: {
-                    userId_chapterId: {
-                        userId,
-                        chapterId,
+            const [quizReport, latestAnswer] = await Promise.all([
+                this.prisma.quizProgress.findUnique({
+                    where: {
+                        userId_chapterId: {
+                            userId,
+                            chapterId,
+                        },
                     },
-                },
-            });
+                }),
+                this.prisma.quizAnswer.aggregate({
+                    where: { userId, chapterId },
+                    _max: { updatedAt: true },
+                }),
+            ]);
             console.log({ quizReport });
+            const report = (0, chapter_progression_1.enrichQuizProgressReport)(quizReport);
+            const lastAnsweredAt = latestAnswer?._max?.updatedAt;
             return {
                 message: 'Successfully fetch chapter quiz report',
                 statusCode: 200,
-                data: (0, chapter_progression_1.enrichQuizProgressReport)(quizReport),
+                data: report
+                    ? {
+                        ...report,
+                        hasUnrecordedAnswers: Boolean(lastAnsweredAt && lastAnsweredAt > report.updatedAt),
+                    }
+                    : report,
             };
         }
         catch (error) {
@@ -492,19 +652,23 @@ let QuizService = QuizService_1 = class QuizService {
     }
     async createQuiz(body) {
         try {
+            const feedback = await this.checkReviewLessons((0, quiz_feedback_1.normalizeQuizFeedback)(body.feedback));
             const quiz = await this.prisma.quiz.create({
-                data: body.type
-                    ? {
-                        question: body.question,
-                        options: [],
-                        type: body.type,
-                        content: body.content,
-                    }
-                    : {
-                        question: body.question,
-                        options: body.options,
-                        answer: body.answer,
-                    },
+                data: {
+                    ...(body.type
+                        ? {
+                            question: body.question,
+                            options: [],
+                            type: body.type,
+                            content: body.content,
+                        }
+                        : {
+                            question: body.question,
+                            options: body.options,
+                            answer: body.answer,
+                        }),
+                    ...(feedback !== undefined ? { feedback } : {}),
+                },
             });
             return {
                 message: 'Successfully create quiz record',
@@ -855,7 +1019,13 @@ let QuizService = QuizService_1 = class QuizService {
             }
             const updateQuiz = {};
             for (const [key, value] of Object.entries(body)) {
+                if (key === 'feedback')
+                    continue;
                 updateQuiz[key] = value;
+            }
+            const feedback = await this.checkReviewLessons((0, quiz_feedback_1.normalizeQuizFeedback)(body.feedback));
+            if (feedback !== undefined) {
+                updateQuiz['feedback'] = feedback;
             }
             const updated = await this.prisma.quiz.update({
                 where: { id },
@@ -1150,6 +1320,9 @@ let QuizService = QuizService_1 = class QuizService {
                 throw new common_1.BadRequestException('This quiz does not belong to the chapter you are viewing.');
             }
             const isTyped = Boolean(quiz.type);
+            if ((0, quiz_feedback_1.isStoredAnswerComplete)(quiz, existingQuizAnswer)) {
+                return this.alreadyAnsweredResult(quiz, existingQuizAnswer, body.chapterId);
+            }
             let isAnswerCorrect;
             let systemScore = null;
             if (isTyped) {
@@ -1206,7 +1379,31 @@ let QuizService = QuizService_1 = class QuizService {
                             isAnswerCorrect,
                         },
                 });
-            const quizAnswer = await quizAnswerPromise;
+            let quizAnswer;
+            try {
+                quizAnswer = await quizAnswerPromise;
+            }
+            catch (writeError) {
+                if (!existingQuizAnswer &&
+                    writeError instanceof client_1.Prisma.PrismaClientKnownRequestError &&
+                    writeError.code === 'P2002') {
+                    const stored = await this.prisma.quizAnswer.findFirst({
+                        where: {
+                            quizId: body.quizId,
+                            userId,
+                            chapterId: body.chapterId,
+                        },
+                    });
+                    if (stored && (0, quiz_feedback_1.isStoredAnswerComplete)(quiz, stored)) {
+                        return this.alreadyAnsweredResult(quiz, stored, body.chapterId);
+                    }
+                }
+                throw writeError;
+            }
+            const review = await this.loadReviewLessons([quiz.feedback], body.chapterId);
+            const feedback = (0, quiz_feedback_1.resolveLearnerFeedback)(quiz, isTyped
+                ? { studentAnswer: body.studentAnswer }
+                : { answer: body.answer }, isAnswerCorrect, review.courseId, review.lessons);
             return {
                 message: 'Success',
                 statusCode: 200,
@@ -1216,8 +1413,9 @@ let QuizService = QuizService_1 = class QuizService {
                         isAnswerCorrect,
                         systemScore,
                         maxMarks: QUIZ_QUESTION_MAX_MARKS,
+                        feedback,
                     }
-                    : quizAnswer,
+                    : { ...quizAnswer, feedback },
             };
         }
         catch (error) {
@@ -1231,6 +1429,19 @@ let QuizService = QuizService_1 = class QuizService {
                 cause: error,
             });
         }
+    }
+    async alreadyAnsweredResult(quiz, stored, chapterId) {
+        const review = await this.loadReviewLessons([quiz.feedback], chapterId);
+        return {
+            message: 'Already answered',
+            statusCode: 200,
+            data: {
+                ...stored,
+                ...(quiz.type ? { maxMarks: QUIZ_QUESTION_MAX_MARKS } : {}),
+                alreadyAnswered: true,
+                feedback: (0, quiz_feedback_1.resolveLearnerFeedback)(quiz, stored, stored.isAnswerCorrect, review.courseId, review.lessons),
+            },
+        };
     }
     async getUserQuizAnswers(userId, chapterId) {
         try {

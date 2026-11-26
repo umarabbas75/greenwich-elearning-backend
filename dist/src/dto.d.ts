@@ -84,6 +84,7 @@ export declare class QuizDto {
     answer?: string;
     type?: QuizQuestionType;
     content?: Record<string, any>;
+    feedback?: Record<string, any> | null;
 }
 export declare class UpdateQuizDto {
     question?: string;
@@ -91,6 +92,7 @@ export declare class UpdateQuizDto {
     answer?: string;
     type?: QuizQuestionType;
     content?: Record<string, any>;
+    feedback?: Record<string, any> | null;
 }
 export declare class AssignQuizDto {
     chapterId: string;

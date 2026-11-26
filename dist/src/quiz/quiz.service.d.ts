@@ -11,6 +11,9 @@ export declare class QuizService {
     private static readonly logger;
     constructor(prisma: PrismaService, config: ConfigService, courseVersionService: CourseVersionService, courseCompletion: CourseCompletionService);
     private autoPublishAfterQuizChange;
+    private checkReviewLessons;
+    private loadReviewLessons;
+    getReviewLessons(courseId: string, role: string): Promise<ResponseDto>;
     getQuiz(id: string, role: string): Promise<ResponseDto>;
     getAllQuizzes(role: string, query?: {
         search?: string;
@@ -39,5 +42,6 @@ export declare class QuizService {
     private assertQuizCoursesEditable;
     restoreQuiz(id: string, adminId?: string): Promise<ResponseDto>;
     checkQuiz(userId: string, body: CheckQuiz, userEmail?: string | null): Promise<ResponseDto>;
+    private alreadyAnsweredResult;
     getUserQuizAnswers(userId: string, chapterId: string): Promise<ResponseDto>;
 }

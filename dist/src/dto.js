@@ -296,6 +296,11 @@ __decorate([
     (0, class_validator_1.IsNotEmpty)(),
     __metadata("design:type", Object)
 ], QuizDto.prototype, "content", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsObject)(),
+    __metadata("design:type", Object)
+], QuizDto.prototype, "feedback", void 0);
 class UpdateQuizDto {
 }
 exports.UpdateQuizDto = UpdateQuizDto;
@@ -324,6 +329,11 @@ __decorate([
     (0, class_validator_1.IsObject)(),
     __metadata("design:type", Object)
 ], UpdateQuizDto.prototype, "content", void 0);
+__decorate([
+    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsObject)(),
+    __metadata("design:type", Object)
+], UpdateQuizDto.prototype, "feedback", void 0);
 class AssignQuizDto {
 }
 exports.AssignQuizDto = AssignQuizDto;

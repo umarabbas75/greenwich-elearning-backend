@@ -37,6 +37,9 @@ let QuizController = class QuizController {
             includeArchived: includeArchived === 'true',
         });
     }
+    getReviewLessons(courseId, user) {
+        return this.appService.getReviewLessons(courseId, user.role);
+    }
     getAllAssignQuizzes(params, user) {
         return this.appService.getAllAssignQuizzes(params.id, user.role, user.id, user.email);
     }
@@ -112,6 +115,15 @@ __decorate([
     __metadata("design:paramtypes", [Object, String, String, String, String, String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], QuizController.prototype, "getAllQuizzes", null);
+__decorate([
+    (0, common_1.UseGuards)((0, passport_1.AuthGuard)('cJwt')),
+    (0, common_1.Get)('/review-lessons/:courseId'),
+    __param(0, (0, common_1.Param)('courseId')),
+    __param(1, (0, decorator_1.GetUser)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], QuizController.prototype, "getReviewLessons", null);
 __decorate([
     (0, common_1.UseGuards)((0, passport_1.AuthGuard)('cJwt')),
     (0, common_1.Get)('/getAllAssignQuizzes/:id'),
