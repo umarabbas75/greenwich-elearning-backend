@@ -565,6 +565,12 @@ model Quiz {
   /// Polymorphic per-type payload (options/correctOptionId, pairs, items, …),
   /// reused verbatim from Question.content. Null for legacy quizzes.
   content          Json?
+  /// Developmental feedback the learner sees right after answering:
+  /// `{ options?: {optionKey: Entry}, correct?: Entry, incorrect?: Entry }`,
+  /// Entry = `{ text?: richText, review?: {courseId: sectionId} }`. Never sent
+  /// to a learner before they answer — see src/quiz/quiz-feedback.ts and
+  /// docs/quiz-developmental-feedback.md. Null = none written.
+  feedback         Json?
   /// DEPRECATED — the quiz's single chapter before a quiz could be used in
   /// several chapters. Chapter membership now lives in `ChapterQuiz`. Frozen at
   /// migration 20261103120000_chapter_quiz_placements; never read or write it

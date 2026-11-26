@@ -169,6 +169,44 @@ describe('question-grading', () => {
       ).toBeCloseTo(1 / 3);
     });
 
+    // The admin quiz form stores a visual question's answer as
+    // correctOptionIds (options carry only id/text). Reading only
+    // options[].isCorrect graded every such quiz question 0.
+    it('VISUAL_ACTIVITY: grades quiz-form content stored as correctOptionIds', () => {
+      const single = {
+        allowMultiple: false,
+        options: [
+          { id: 'a', text: 'Policy' },
+          { id: 'b', text: 'Planning' },
+        ],
+        correctOptionIds: ['b'],
+      };
+      expect(
+        calculateAutoScore(
+          QuestionType.VISUAL_ACTIVITY,
+          single,
+          { selectedOptionIds: ['b'] },
+          1,
+        ),
+      ).toBe(1);
+      expect(
+        calculateAutoScore(
+          QuestionType.VISUAL_ACTIVITY,
+          single,
+          { selectedOptionIds: ['a'] },
+          1,
+        ),
+      ).toBe(0);
+      expect(
+        calculateAutoScore(
+          QuestionType.VISUAL_ACTIVITY,
+          { ...single, allowMultiple: true, correctOptionIds: ['a', 'b'] },
+          { selectedOptionIds: ['a', 'b'] },
+          1,
+        ),
+      ).toBe(1);
+    });
+
     it('SHORT_ANSWER/LONG_ANSWER: null (manual grading only)', () => {
       expect(
         calculateAutoScore(QuestionType.SHORT_ANSWER, {}, { text: 'hi' }, 1),

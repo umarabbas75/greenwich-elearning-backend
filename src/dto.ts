@@ -267,6 +267,11 @@ export class QuizDto {
   @IsObject()
   @IsNotEmpty()
   content?: Record<string, any>;
+
+  /** Developmental feedback — see QuizFeedback in src/quiz/quiz-feedback.ts. */
+  @IsOptional()
+  @IsObject()
+  feedback?: Record<string, any> | null;
 }
 export class UpdateQuizDto {
   @IsString()
@@ -288,6 +293,12 @@ export class UpdateQuizDto {
   @IsOptional()
   @IsObject()
   content?: Record<string, any>;
+
+  /** Developmental feedback — see QuizFeedback in src/quiz/quiz-feedback.ts.
+   *  null clears it; omitted leaves it unchanged. */
+  @IsOptional()
+  @IsObject()
+  feedback?: Record<string, any> | null;
 }
 export class AssignQuizDto {
   @IsString()

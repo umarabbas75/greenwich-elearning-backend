@@ -19,6 +19,26 @@ export const QUIZ_QUESTION_TYPES = [
 export type QuizQuestionType = (typeof QUIZ_QUESTION_TYPES)[number];
 
 /**
+ * The right option ids of a VISUAL_ACTIVITY question. Assessment questions
+ * mark them as `options[].isCorrect`; chapter quizzes built in the admin quiz
+ * form store `correctOptionIds` instead (like MULTIPLE_CHOICE). Reading only
+ * the first shape graded every form-built visual quiz question 0, so both
+ * are honoured.
+ */
+export function visualActivityCorrectIds(content: any): Set<string> {
+  const ids = new Set<string>();
+  for (const option of Array.isArray(content?.options) ? content.options : []) {
+    if (option?.isCorrect && typeof option.id === 'string') ids.add(option.id);
+  }
+  for (const id of Array.isArray(content?.correctOptionIds)
+    ? content.correctOptionIds
+    : []) {
+    if (typeof id === 'string') ids.add(id);
+  }
+  return ids;
+}
+
+/**
  * Shared auto-grading for a single question, one content/answer pair at a
  * time. Extracted from CourseAssessmentService._calculateAutoScore so chapter
  * quizzes and the Assessment feature grade identically (see the "Recommendation:
@@ -59,11 +79,7 @@ export function calculateAutoScore(
     }
 
     case QuestionType.VISUAL_ACTIVITY: {
-      const correct: Set<string> = new Set(
-        content.options
-          ?.filter((o: any) => o.isCorrect)
-          .map((o: any) => o.id) ?? [],
-      );
+      const correct = visualActivityCorrectIds(content);
       const selected: Set<string> = new Set(answer.selectedOptionIds ?? []);
       if (correct.size === 1 && !content.allowMultiple) {
         const [onlyCorrect] = correct;

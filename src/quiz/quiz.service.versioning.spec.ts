@@ -271,15 +271,19 @@ describe('QuizService — course versioning', () => {
       // units are gone from the course).
       expect(prisma.quiz.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          include: {
+          select: expect.objectContaining({
             placements: expect.objectContaining({
               where: {
                 isArchived: false,
                 chapter: { isArchived: false, module: { isArchived: false } },
               },
             }),
-          },
+          }),
         }),
+      );
+      // The (large) learner feedback is not loaded for the bank list.
+      expect(prisma.quiz.findMany.mock.calls[0][0].select).not.toHaveProperty(
+        'feedback',
       );
     });
 

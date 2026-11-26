@@ -69,6 +69,17 @@ export class QuizController {
     });
   }
 
+  /** Admin: a course's lessons in order, for the quiz feedback "lesson to
+   *  review" picker. Two path segments so it never collides with GET /:id. */
+  @UseGuards(AuthGuard('cJwt'))
+  @Get('/review-lessons/:courseId')
+  getReviewLessons(
+    @Param('courseId') courseId: string,
+    @GetUser() user: User,
+  ): Promise<ResponseDto> {
+    return this.appService.getReviewLessons(courseId, user.role);
+  }
+
   @UseGuards(AuthGuard('cJwt'))
   @Get('/getAllAssignQuizzes/:id')
   getAllAssignQuizzes(

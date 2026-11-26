@@ -37,6 +37,7 @@ describe('QuizService — multi-type questions', () => {
       user: { findUnique: jest.fn() },
       quiz: {
         findUnique: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(),
       },
       quizAnswer: {
