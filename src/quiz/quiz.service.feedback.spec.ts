@@ -186,10 +186,13 @@ describe('quiz feedback — pure helpers', () => {
           },
         ],
         selected: ['b) Protect workers from harm'],
+        answerItems: [
+          { label: 'b) Protect workers from harm', isCorrect: true },
+        ],
       });
     });
 
-    it('wrong answer: the picked option’s text, not the general text', () => {
+    it('wrong answer: the picked option’s text, then the general wrong-answer text', () => {
       const result = resolveLearnerFeedback(
         LEGACY_QUIZ,
         { answer: 'a) Avoid prosecution' },
@@ -204,6 +207,15 @@ describe('quiz feedback — pure helpers', () => {
           text: rich('<p>Avoiding prosecution is a <b>legal</b> reason.</p>'),
           review: LESSON_1_1,
         },
+        {
+          option: null,
+          isCorrect: null,
+          text: rich('<p>Moral reasons are about people.</p>'),
+          review: null,
+        },
+      ]);
+      expect(result.answerItems).toEqual([
+        { label: 'a) Avoid prosecution', isCorrect: false },
       ]);
     });
 
@@ -223,6 +235,7 @@ describe('quiz feedback — pure helpers', () => {
           text: null,
           review: LESSON_1_1,
         },
+        expect.objectContaining({ option: null }),
       ]);
     });
 
@@ -299,6 +312,40 @@ describe('quiz feedback — pure helpers', () => {
         ['Cosmetic', false],
       ]);
       expect(result.selected).toEqual(['Moral', 'Cosmetic']);
+      expect(result.answerItems).toEqual([
+        { label: 'Moral', isCorrect: true },
+        { label: 'Cosmetic', isCorrect: false },
+      ]);
+    });
+
+    it('MULTIPLE_CHOICE wrong pick explained AND a right option missed: the "not fully right" text is shown too', () => {
+      const quiz = {
+        type: QuestionType.MULTIPLE_CHOICE,
+        content: {
+          options: [
+            { id: 'a', text: 'Moral' },
+            { id: 'b', text: 'Cosmetic' },
+            { id: 'c', text: 'Legal' },
+          ],
+          correctOptionIds: ['a', 'c'],
+        },
+        feedback: {
+          options: { b: { text: rich('<p>Not a reason.</p>') } },
+          incorrect: { text: rich('<p>Legal is a reason too.</p>') },
+        },
+      };
+      expect(
+        resolveLearnerFeedback(
+          quiz,
+          { studentAnswer: { selectedOptionIds: ['a', 'b'] } },
+          false,
+          'course-1',
+          LESSONS,
+        ).explanations.map((e) => [e.option, e.text]),
+      ).toEqual([
+        ['Cosmetic', rich('<p>Not a reason.</p>')],
+        [null, rich('<p>Legal is a reason too.</p>')],
+      ]);
     });
 
     it('TRUE_FALSE: keyed by "true"/"false"', () => {
@@ -337,14 +384,21 @@ describe('quiz feedback — pure helpers', () => {
       ).toMatchObject({ option: 'moral', isCorrect: false });
     });
 
-    it('ORDERING: no options, so the whole-question text and lesson', () => {
+    it('ORDERING: the whole-question text and lesson, and each item of the learner’s order marked', () => {
       const quiz = {
         type: QuestionType.ORDERING,
-        content: { items: [], correctOrder: [] },
+        content: {
+          items: [
+            { id: 'a', text: 'Make the area safe' },
+            { id: 'b', text: 'Help the injured person' },
+            { id: 'c', text: 'Report it' },
+          ],
+          correctOrder: ['a', 'b', 'c'],
+        },
         feedback: {
           correct: { text: rich('<p>Well ordered.</p>') },
           incorrect: {
-            text: rich('<p>Injured person first.</p>'),
+            text: rich('<p>Make it safe before you help.</p>'),
             review: { 'course-1': 'sec-2-3' },
           },
         },
@@ -352,7 +406,7 @@ describe('quiz feedback — pure helpers', () => {
       expect(
         resolveLearnerFeedback(
           quiz,
-          { studentAnswer: { orderedIds: ['2', '1'] } },
+          { studentAnswer: { orderedIds: ['a', 'c', 'b'] } },
           false,
           'course-1',
           LESSONS,
@@ -362,12 +416,53 @@ describe('quiz feedback — pure helpers', () => {
           {
             option: null,
             isCorrect: null,
-            text: rich('<p>Injured person first.</p>'),
+            text: rich('<p>Make it safe before you help.</p>'),
             review: LESSON_2_3,
           },
         ],
         selected: [],
+        // Which of THEIR positions are right; the right order is not sent.
+        answerItems: [
+          { label: '1. Make the area safe', isCorrect: true },
+          { label: '2. Report it', isCorrect: false },
+          { label: '3. Help the injured person', isCorrect: false },
+        ],
       });
+    });
+
+    it('MATCHING: each left item with what the learner matched it to, marked', () => {
+      const quiz = {
+        type: QuestionType.MATCHING,
+        content: {
+          pairs: [
+            { id: 'p1', left: 'Fire', right: 'Extinguisher' },
+            { id: 'p2', left: 'Noise', right: 'Ear defenders' },
+            { id: 'p3', left: 'Dust', right: 'Mask' },
+          ],
+        },
+        feedback: { correct: { text: rich('<p>All matched.</p>') } },
+      };
+      const result = resolveLearnerFeedback(
+        quiz,
+        {
+          studentAnswer: {
+            pairs: [
+              { leftId: 'p1', rightId: 'p1' },
+              { leftId: 'p2', rightId: 'p3' },
+            ],
+          },
+        },
+        false,
+        'course-1',
+        LESSONS,
+      );
+      expect(result.answerItems).toEqual([
+        { label: 'Fire → Extinguisher', isCorrect: true },
+        { label: 'Noise → Mask', isCorrect: false },
+        { label: 'Dust → not matched', isCorrect: false },
+      ]);
+      // No "when wrong" text written: nothing else to show.
+      expect(result.explanations).toEqual([]);
     });
 
     it('MULTIPLE_CHOICE partly right (only right options picked): their blocks plus the "not fully right" text', () => {
@@ -480,6 +575,11 @@ describe('quiz feedback — pure helpers', () => {
         [null, rich('<p>Well done.</p>')],
       ]);
       expect(result.selected).toEqual(['A', 'B']);
+      // Not marked against a key they were not graded on.
+      expect(result.answerItems).toEqual([
+        { label: 'A', isCorrect: null },
+        { label: 'B', isCorrect: null },
+      ]);
     });
 
     it('VISUAL_ACTIVITY answer stored as wrong by the old grader: consistent "incorrect" feedback', () => {
@@ -592,7 +692,11 @@ describe('quiz feedback — pure helpers', () => {
           'course-1',
           LESSONS,
         ),
-      ).toEqual({ explanations: [], selected: ['a) Avoid prosecution'] });
+      ).toEqual({
+        explanations: [],
+        selected: ['a) Avoid prosecution'],
+        answerItems: [{ label: 'a) Avoid prosecution', isCorrect: false }],
+      });
     });
   });
 });
@@ -690,6 +794,7 @@ describe('QuizService — feedback', () => {
         feedback: {
           explanations: [
             { option: 'a) Avoid prosecution', review: LESSON_1_1 },
+            { option: null },
           ],
         },
       });
@@ -729,7 +834,9 @@ describe('QuizService — feedback', () => {
       expect(result.data).toMatchObject({
         isAnswerCorrect: false,
         alreadyAnswered: true,
-        feedback: { explanations: [{ option: 'a) Avoid prosecution' }] },
+        feedback: {
+          explanations: [{ option: 'a) Avoid prosecution' }, { option: null }],
+        },
       });
     });
 
@@ -760,7 +867,9 @@ describe('QuizService — feedback', () => {
         answer: 'a) Avoid prosecution',
         isAnswerCorrect: false,
         alreadyAnswered: true,
-        feedback: { explanations: [{ option: 'a) Avoid prosecution' }] },
+        feedback: {
+          explanations: [{ option: 'a) Avoid prosecution' }, { option: null }],
+        },
       });
     });
 

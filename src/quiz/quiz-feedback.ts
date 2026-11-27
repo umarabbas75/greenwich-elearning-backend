@@ -31,10 +31,11 @@ export type QuizFeedback = {
    *  legacy MCQ by option text, SINGLE/MULTIPLE_CHOICE and VISUAL_ACTIVITY by
    *  option id, TRUE_FALSE by "true"/"false", FILL_IN_THE_BLANK by word. */
   options?: Record<string, FeedbackEntry>;
-  /** Whole question, when the answer is right. Used for types without
-   *  options (ORDERING / MATCHING), or when the picked options have none. */
+  /** Whole question, shown with every right answer (after the picked
+   *  options' feedback). The only feedback of ORDERING / MATCHING. */
   correct?: FeedbackEntry;
-  /** Whole question, when the answer is wrong (same fallback rule). */
+  /** Whole question, shown with every wrong or partly right answer (after
+   *  the picked options' feedback), e.g. a right option the learner missed. */
   incorrect?: FeedbackEntry;
 };
 
@@ -63,9 +64,17 @@ export type LearnerQuizFeedback = {
     text: string | null;
     review: ReviewLesson | null;
   }>;
-  /** Labels of what the learner chose, for "Your answer" in the summary.
-   *  Empty for ORDERING / MATCHING. */
+  /** Labels of the options the learner picked. Empty for ORDERING /
+   *  MATCHING (see answerItems). */
   selected: string[];
+  /**
+   * The learner's answer item by item, each marked right or wrong: the
+   * options they picked, their order (ORDERING, "1. …") or their matches
+   * (MATCHING, "left → right"). It marks THEIR answer only and never reveals
+   * the right one. `isCorrect` is null when the answer key was edited after
+   * they answered.
+   */
+  answerItems: Array<{ label: string; isCorrect: boolean | null }>;
 };
 
 /** Rich text plus Tiptap's JSON doc is verbose; this is a sanity cap only. */
@@ -475,27 +484,84 @@ export function resolveLearnerFeedback(
     )
     .filter((b): b is NonNullable<typeof b> => b !== null);
 
-  // …plus the whole-question feedback when the picks do not explain the
-  // outcome: nothing written for them, or a wrong (e.g. partly right
-  // multi-select) answer with no block on a wrong pick ("you missed C").
-  const explained = isAnswerCorrect
-    ? explanations.length > 0
-    : explanations.some((b) => b.isCorrect === false);
-  if (!explained) {
-    const general = block(
-      isAnswerCorrect ? feedback.correct : feedback.incorrect,
-      null,
-      null,
-    );
-    if (general) explanations.push(general);
-  }
+  // …then the whole-question feedback for the outcome, with every right or
+  // every wrong answer. For a wrong answer it covers what the options' own
+  // feedback cannot, e.g. a right option the learner missed; for ORDERING /
+  // MATCHING it is the only feedback.
+  const general = block(
+    isAnswerCorrect ? feedback.correct : feedback.incorrect,
+    null,
+    null,
+  );
+  if (general) explanations.push(general);
+
+  const allPicks = keyChanged ? pickedOptions(quiz, stored) : picks;
+  const items =
+    quiz.type === QuestionType.ORDERING
+      ? orderingItems(quiz.content, stored.studentAnswer)
+      : quiz.type === QuestionType.MATCHING
+        ? matchingItems(quiz.content, stored.studentAnswer)
+        : allPicks.map((p) => ({ label: p.label, isCorrect: p.isCorrect }));
 
   return {
     explanations,
-    selected: (keyChanged ? pickedOptions(quiz, stored) : picks).map(
-      (p) => p.label,
-    ),
+    selected: allPicks.map((p) => p.label),
+    answerItems: keyChanged
+      ? items.map((item) => ({ ...item, isCorrect: null }))
+      : items,
   };
+}
+
+/** ORDERING: the learner's order, each item marked in the right place or not. */
+function orderingItems(
+  rawContent: unknown,
+  rawAnswer: unknown,
+): Array<{ label: string; isCorrect: boolean }> {
+  const content = asRecord(rawContent);
+  const items: unknown[] = Array.isArray(content.items) ? content.items : [];
+  const correctOrder: unknown[] = Array.isArray(content.correctOrder)
+    ? content.correctOrder
+    : [];
+  const orderedIds: unknown[] = Array.isArray(asRecord(rawAnswer).orderedIds)
+    ? (asRecord(rawAnswer).orderedIds as unknown[])
+    : [];
+  const textOf = (id: unknown) => {
+    const item = items.find((i) => asRecord(i).id === id);
+    return item ? String(asRecord(item).text ?? '') : String(id);
+  };
+  return orderedIds.map((id, index) => ({
+    label: `${index + 1}. ${textOf(id)}`,
+    isCorrect: correctOrder[index] === id,
+  }));
+}
+
+/** MATCHING: each left item with what the learner matched it to, marked. */
+function matchingItems(
+  rawContent: unknown,
+  rawAnswer: unknown,
+): Array<{ label: string; isCorrect: boolean }> {
+  const pairs = (
+    Array.isArray(asRecord(rawContent).pairs)
+      ? (asRecord(rawContent).pairs as unknown[])
+      : []
+  ).map(asRecord);
+  const given = (
+    Array.isArray(asRecord(rawAnswer).pairs)
+      ? (asRecord(rawAnswer).pairs as unknown[])
+      : []
+  ).map(asRecord);
+  return pairs.map((pair) => {
+    const match = given.find((g) => g.leftId === pair.id);
+    const chosen = match
+      ? pairs.find((p) => p.id === match.rightId)
+      : undefined;
+    return {
+      label: `${String(pair.left ?? '')} → ${
+        chosen ? String(chosen.right ?? '') : 'not matched'
+      }`,
+      isCorrect: Boolean(match) && match!.rightId === pair.id,
+    };
+  });
 }
 
 /** Whether the stored answer is fully right against the CURRENT answer key

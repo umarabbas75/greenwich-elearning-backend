@@ -19,8 +19,10 @@ Everything in it is optional.
       "review": { "<courseId>": "<sectionId>" }          // lesson to review, any chapter
     }
   },
-  // Whole question, for types without options (ORDERING, MATCHING)
-  // and as a fallback when the picked option has no entry.
+  // Whole question: shown with every right / every wrong (or partly right)
+  // answer, after the picked options' feedback. The only feedback of
+  // ORDERING and MATCHING. The admin form offers "incorrect" for every type
+  // and "correct" only for ORDERING / MATCHING.
   "correct":   { "text": "…", "review": { "<courseId>": "<sectionId>" } },
   "incorrect": { "text": "…", "review": { "<courseId>": "<sectionId>" } }
 }
@@ -67,19 +69,29 @@ all, the column is cleared.
         "text": "<rich text>" | null,
         "review": { "sectionId", "title", "chapterId", "chapterTitle", "moduleId" } | null }
     ],
-    "selected": ["a) Avoid prosecution"]           // what the learner chose
+    "selected": ["a) Avoid prosecution"],          // options picked ([] for ordering/matching)
+    "answerItems": [                                // the learner's answer, item by item
+      { "label": "a) Avoid prosecution", "isCorrect": false }
+    ]
   }
   ```
   - There is one block for each picked option that has feedback, right or wrong.
-  - The whole-question block is added when the picks don't explain the outcome:
-    - a right answer where no picked option has feedback; or
-    - a wrong answer with no block on a wrong pick. For example, a multi-select that is
-      only partly right because an option was missed gets `incorrect`.
+  - Then the whole-question block for the outcome (`correct` or `incorrect`), if one is
+    written. For a wrong answer it covers what option feedback cannot, such as a right
+    option the learner missed.
+  - `answerItems` marks the learner's **own** answer, never the right one:
+    - choice types: each option they picked;
+    - ORDERING: their order (`"1. …"`), each position marked right or wrong;
+    - MATCHING: each left item with what they matched it to (`"Fire → Mask"`).
+
+    The card lists them when there is more than one item. The results summary always
+    lists them.
   - Option keys match exactly; only a fill-in word ignores case.
   - For a one-answer question, the block's `isCorrect` follows the stored grade.
   - If the answer key was edited after the learner answered (their answer would be
     graded differently now), the per-option blocks would contradict their grade, so
-    only the whole-question block for the grade they got is returned.
+    only the whole-question block for the grade they got is returned, and
+    `answerItems` carry `isCorrect: null` (unmarked).
   `review` is resolved for the learner's course, and links to other courses are dropped.
 - `GET /quizzes/getAllAssignQuizzes/:chapterId` (learner): each **answered** row
   carries `feedback` (same shape). Unanswered rows carry `feedback: null`. The
