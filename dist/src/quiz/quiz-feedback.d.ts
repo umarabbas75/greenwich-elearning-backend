@@ -27,6 +27,7 @@ export type LearnerQuizFeedback = {
         label: string;
         isCorrect: boolean | null;
     }>;
+    missed: number;
 };
 export declare function isRichTextEmpty(value: string | null | undefined): boolean;
 export declare function normalizeQuizFeedback(raw: unknown): QuizFeedback | typeof Prisma.DbNull | undefined;

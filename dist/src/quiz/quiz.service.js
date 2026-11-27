@@ -443,6 +443,7 @@ let QuizService = QuizService_1 = class QuizService {
                         ? userAnswer?.studentAnswer != null
                         : Boolean(userAnswer?.answer),
                     isAnswerCorrect: userAnswer?.isAnswerCorrect,
+                    systemScore: userAnswer?.systemScore ?? null,
                     studentAnswer: userAnswer?.studentAnswer ?? null,
                     ...(isStudentRole
                         ? {

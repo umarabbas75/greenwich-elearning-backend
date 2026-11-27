@@ -311,12 +311,23 @@ function resolveLearnerFeedback(quiz, stored, isAnswerCorrect, courseId, lessons
         : quiz.type === client_1.QuestionType.MATCHING
             ? matchingItems(quiz.content, stored.studentAnswer)
             : allPicks.map((p) => ({ label: p.label, isCorrect: p.isCorrect }));
+    let missed = 0;
+    if (multiSelect && !keyChanged) {
+        const rightIds = quiz.type === client_1.QuestionType.VISUAL_ACTIVITY
+            ? [...(0, question_grading_1.visualActivityCorrectIds)(quiz.content)]
+            : (Array.isArray(asRecord(quiz.content).correctOptionIds)
+                ? asRecord(quiz.content).correctOptionIds
+                : []).filter((id) => typeof id === 'string');
+        const pickedKeys = new Set(picks.map((p) => p.key));
+        missed = new Set(rightIds.filter((id) => !pickedKeys.has(id))).size;
+    }
     return {
         explanations,
         selected: allPicks.map((p) => p.label),
         answerItems: keyChanged
             ? items.map((item) => ({ ...item, isCorrect: null }))
             : items,
+        missed,
     };
 }
 exports.resolveLearnerFeedback = resolveLearnerFeedback;
