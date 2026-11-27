@@ -23,6 +23,10 @@ export type LearnerQuizFeedback = {
         review: ReviewLesson | null;
     }>;
     selected: string[];
+    answerItems: Array<{
+        label: string;
+        isCorrect: boolean | null;
+    }>;
 };
 export declare function isRichTextEmpty(value: string | null | undefined): boolean;
 export declare function normalizeQuizFeedback(raw: unknown): QuizFeedback | typeof Prisma.DbNull | undefined;

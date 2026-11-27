@@ -302,20 +302,60 @@ function resolveLearnerFeedback(quiz, stored, isAnswerCorrect, courseId, lessons
     const explanations = picks
         .map((pick) => block(entryFor(feedback.options, pick.key, fillIn), pick.label, pick.isCorrect))
         .filter((b) => b !== null);
-    const explained = isAnswerCorrect
-        ? explanations.length > 0
-        : explanations.some((b) => b.isCorrect === false);
-    if (!explained) {
-        const general = block(isAnswerCorrect ? feedback.correct : feedback.incorrect, null, null);
-        if (general)
-            explanations.push(general);
-    }
+    const general = block(isAnswerCorrect ? feedback.correct : feedback.incorrect, null, null);
+    if (general)
+        explanations.push(general);
+    const allPicks = keyChanged ? pickedOptions(quiz, stored) : picks;
+    const items = quiz.type === client_1.QuestionType.ORDERING
+        ? orderingItems(quiz.content, stored.studentAnswer)
+        : quiz.type === client_1.QuestionType.MATCHING
+            ? matchingItems(quiz.content, stored.studentAnswer)
+            : allPicks.map((p) => ({ label: p.label, isCorrect: p.isCorrect }));
     return {
         explanations,
-        selected: (keyChanged ? pickedOptions(quiz, stored) : picks).map((p) => p.label),
+        selected: allPicks.map((p) => p.label),
+        answerItems: keyChanged
+            ? items.map((item) => ({ ...item, isCorrect: null }))
+            : items,
     };
 }
 exports.resolveLearnerFeedback = resolveLearnerFeedback;
+function orderingItems(rawContent, rawAnswer) {
+    const content = asRecord(rawContent);
+    const items = Array.isArray(content.items) ? content.items : [];
+    const correctOrder = Array.isArray(content.correctOrder)
+        ? content.correctOrder
+        : [];
+    const orderedIds = Array.isArray(asRecord(rawAnswer).orderedIds)
+        ? asRecord(rawAnswer).orderedIds
+        : [];
+    const textOf = (id) => {
+        const item = items.find((i) => asRecord(i).id === id);
+        return item ? String(asRecord(item).text ?? '') : String(id);
+    };
+    return orderedIds.map((id, index) => ({
+        label: `${index + 1}. ${textOf(id)}`,
+        isCorrect: correctOrder[index] === id,
+    }));
+}
+function matchingItems(rawContent, rawAnswer) {
+    const pairs = (Array.isArray(asRecord(rawContent).pairs)
+        ? asRecord(rawContent).pairs
+        : []).map(asRecord);
+    const given = (Array.isArray(asRecord(rawAnswer).pairs)
+        ? asRecord(rawAnswer).pairs
+        : []).map(asRecord);
+    return pairs.map((pair) => {
+        const match = given.find((g) => g.leftId === pair.id);
+        const chosen = match
+            ? pairs.find((p) => p.id === match.rightId)
+            : undefined;
+        return {
+            label: `${String(pair.left ?? '')} → ${chosen ? String(chosen.right ?? '') : 'not matched'}`,
+            isCorrect: Boolean(match) && match.rightId === pair.id,
+        };
+    });
+}
 function gradeNow(quiz, stored) {
     if (!quiz.type)
         return Boolean(stored.answer) && stored.answer == quiz.answer;

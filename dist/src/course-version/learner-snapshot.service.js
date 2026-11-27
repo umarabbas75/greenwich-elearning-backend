@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.LearnerSnapshotService = void 0;
 const common_1 = require("@nestjs/common");
 const prisma_service_1 = require("../prisma/prisma.service");
+const quiz_feedback_1 = require("../quiz/quiz-feedback");
 const chapter_progression_1 = require("../utils/chapter-progression");
 const course_version_manifest_1 = require("./course-version.manifest");
 const chapter_quiz_1 = require("../quiz/chapter-quiz");
@@ -198,7 +199,12 @@ let LearnerSnapshotService = class LearnerSnapshotService {
             include: {
                 course: { select: { id: true, title: true } },
                 enrolledVersion: {
-                    select: { id: true, versionNumber: true, status: true, manifest: true },
+                    select: {
+                        id: true,
+                        versionNumber: true,
+                        status: true,
+                        manifest: true,
+                    },
                 },
             },
         });
@@ -251,6 +257,8 @@ let LearnerSnapshotService = class LearnerSnapshotService {
                     question: true,
                     options: true,
                     answer: true,
+                    type: true,
+                    content: true,
                     legacyOrderIndex: true,
                     createdAt: true,
                 },
@@ -265,6 +273,7 @@ let LearnerSnapshotService = class LearnerSnapshotService {
                     chapterId: true,
                     quizId: true,
                     answer: true,
+                    studentAnswer: true,
                     isAnswerCorrect: true,
                     updatedAt: true,
                 },
@@ -291,7 +300,11 @@ let LearnerSnapshotService = class LearnerSnapshotService {
                         title: section.title,
                         type: section.type,
                         orderIndex: section.orderIndex,
-                        status: completedAt ? 'completed' : isLastSeen ? 'opened' : 'not_opened',
+                        status: completedAt
+                            ? 'completed'
+                            : isLastSeen
+                                ? 'opened'
+                                : 'not_opened',
                         completedAt,
                         isLastSeen,
                         timeSpentSeconds: time?.totalSeconds ?? 0,
@@ -306,14 +319,19 @@ let LearnerSnapshotService = class LearnerSnapshotService {
                     .sort((a, b) => (0, course_version_manifest_1.compareQuizDisplayOrder)(quizOrder.keyFor(chapter.chapterId, a.id), quizOrder.keyFor(chapter.chapterId, b.id)))
                     .map((quiz) => {
                     const given = answerByChapterQuiz.get(`${chapter.chapterId}:${quiz.id}`);
+                    const answered = (0, quiz_feedback_1.isStoredAnswerComplete)(quiz, given);
                     return {
                         quizId: quiz.id,
                         question: quiz.question,
                         options: quiz.options,
                         correctAnswer: quiz.answer,
                         givenAnswer: given?.answer ?? null,
-                        isCorrect: given?.isAnswerCorrect ?? null,
-                        answeredAt: given?.updatedAt ?? null,
+                        type: quiz.type,
+                        content: quiz.content,
+                        studentAnswer: answered ? given?.studentAnswer ?? null : null,
+                        answered,
+                        isCorrect: answered ? given?.isAnswerCorrect ?? null : null,
+                        answeredAt: answered ? given?.updatedAt ?? null : null,
                     };
                 });
                 const quizProgress = quizProgressByChapter.get(chapter.chapterId);
@@ -329,8 +347,7 @@ let LearnerSnapshotService = class LearnerSnapshotService {
                     quiz: chapterQuizzes.length
                         ? {
                             totalQuestions: chapterQuizzes.length,
-                            answered: chapterQuizzes.filter((q) => q.givenAnswer != null)
-                                .length,
+                            answered: chapterQuizzes.filter((q) => q.answered).length,
                             correct: chapterQuizzes.filter((q) => q.isCorrect === true)
                                 .length,
                             attempts: quizProgress?.totalAttempts ?? 0,

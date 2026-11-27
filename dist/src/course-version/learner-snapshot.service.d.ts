@@ -153,6 +153,10 @@ export declare class LearnerSnapshotService {
                             options: string[];
                             correctAnswer: string;
                             givenAnswer: string;
+                            type: import(".prisma/client").$Enums.QuestionType;
+                            content: import(".prisma/client").Prisma.JsonValue;
+                            studentAnswer: import(".prisma/client").Prisma.JsonValue;
+                            answered: boolean;
                             isCorrect: boolean;
                             answeredAt: Date;
                         }[];
