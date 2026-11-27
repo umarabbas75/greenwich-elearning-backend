@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { isStoredAnswerComplete } from '../quiz/quiz-feedback';
 import { resolvePassingCriteria } from '../utils/chapter-progression';
 import {
   CourseVersionManifest,
@@ -13,10 +14,7 @@ import {
   LIVE_PLACEMENT,
   PLACEMENT_ORDER,
 } from '../quiz/chapter-quiz';
-import {
-  computeLearnerPercentages,
-  percentageKey,
-} from './learner-percentage';
+import { computeLearnerPercentages, percentageKey } from './learner-percentage';
 
 /**
  * Everything the admin UI needs to answer "what is going on with this learner?"
@@ -34,7 +32,11 @@ import {
  * calling the single-learner wrapper in a loop.
  */
 
-export type VersionStatus = 'on_latest' | 'behind' | 'not_pinned' | 'no_versions';
+export type VersionStatus =
+  | 'on_latest'
+  | 'behind'
+  | 'not_pinned'
+  | 'no_versions';
 
 export type LearnerSnapshotOptions = {
   includeAudit?: boolean;
@@ -181,10 +183,10 @@ export class LearnerSnapshotService {
       const versionStatus: VersionStatus = !latest
         ? 'no_versions'
         : !pinned
-        ? 'not_pinned'
-        : pinned.id === latest.id
-        ? 'on_latest'
-        : 'behind';
+          ? 'not_pinned'
+          : pinned.id === latest.id
+            ? 'on_latest'
+            : 'behind';
 
       return {
         courseId: enrollment.courseId,
@@ -292,7 +294,12 @@ export class LearnerSnapshotService {
       include: {
         course: { select: { id: true, title: true } },
         enrolledVersion: {
-          select: { id: true, versionNumber: true, status: true, manifest: true },
+          select: {
+            id: true,
+            versionNumber: true,
+            status: true,
+            manifest: true,
+          },
         },
       },
     });
@@ -366,6 +373,10 @@ export class LearnerSnapshotService {
           question: true,
           options: true,
           answer: true,
+          // Every non-legacy type keeps its options and answer key here
+          // (admin-only endpoint, so the key may be sent).
+          type: true,
+          content: true,
           legacyOrderIndex: true,
           createdAt: true,
         },
@@ -382,6 +393,7 @@ export class LearnerSnapshotService {
           chapterId: true,
           quizId: true,
           answer: true,
+          studentAnswer: true,
           isAnswerCorrect: true,
           updatedAt: true,
         },
@@ -415,7 +427,8 @@ export class LearnerSnapshotService {
     const modules = structure.map((mod) => {
       const chapters = mod.chapters.map((chapter: any) => {
         const sections = chapter.sections.map((section: any) => {
-          const completedAt = completedAtBySection.get(section.sectionId) ?? null;
+          const completedAt =
+            completedAtBySection.get(section.sectionId) ?? null;
           const time = timeBySection.get(section.sectionId);
           const isLastSeen =
             lastSeenByChapter.get(chapter.chapterId)?.sectionId ===
@@ -428,7 +441,11 @@ export class LearnerSnapshotService {
             // A UserCourseProgress row IS the completion record; there is no
             // separate flag. `opened` is only knowable for the one section per
             // chapter that LastSeenSection points at (it is unique per chapter).
-            status: completedAt ? 'completed' : isLastSeen ? 'opened' : 'not_opened',
+            status: completedAt
+              ? 'completed'
+              : isLastSeen
+                ? 'opened'
+                : 'not_opened',
             completedAt,
             isLastSeen,
             timeSpentSeconds: time?.totalSeconds ?? 0,
@@ -451,17 +468,25 @@ export class LearnerSnapshotService {
             const given = answerByChapterQuiz.get(
               `${chapter.chapterId}:${quiz.id}`,
             );
+            // Same rule as checkQuiz: a typed question is answered once
+            // `studentAnswer` is stored, a legacy one once `answer` is.
+            const answered = isStoredAnswerComplete(quiz, given);
             return {
               quizId: quiz.id,
               question: quiz.question,
-              // Plain option strings — there are no option ids. The learner's
-              // answer and the correct answer are both option TEXT, so the UI
-              // highlights by string equality.
+              // Legacy MCQ: option TEXT, and the learner's and the correct
+              // answer are option text too (compare by string equality).
               options: quiz.options,
               correctAnswer: quiz.answer,
               givenAnswer: given?.answer ?? null,
-              isCorrect: given?.isAnswerCorrect ?? null,
-              answeredAt: given?.updatedAt ?? null,
+              // Every other type: options and answer key in `content`, the
+              // learner's answer in `studentAnswer`.
+              type: quiz.type,
+              content: quiz.content,
+              studentAnswer: answered ? given?.studentAnswer ?? null : null,
+              answered,
+              isCorrect: answered ? given?.isAnswerCorrect ?? null : null,
+              answeredAt: answered ? given?.updatedAt ?? null : null,
             };
           });
 
@@ -484,8 +509,7 @@ export class LearnerSnapshotService {
           quiz: chapterQuizzes.length
             ? {
                 totalQuestions: chapterQuizzes.length,
-                answered: chapterQuizzes.filter((q) => q.givenAnswer != null)
-                  .length,
+                answered: chapterQuizzes.filter((q) => q.answered).length,
                 correct: chapterQuizzes.filter((q) => q.isCorrect === true)
                   .length,
                 attempts: quizProgress?.totalAttempts ?? 0,
@@ -582,7 +606,8 @@ export class LearnerSnapshotService {
           .sort((a, b) => a.order - b.order)
           .map((chapter) => ({
             chapterId: chapter.sourceId,
-            title: chapterById.get(chapter.sourceId)?.title ?? '(removed chapter)',
+            title:
+              chapterById.get(chapter.sourceId)?.title ?? '(removed chapter)',
             quizIds: chapter.quizIds,
             sections: chapter.sectionIds.map((sectionId) => {
               const section = sectionById.get(sectionId);
@@ -709,7 +734,9 @@ export class LearnerSnapshotService {
       }),
     ]);
 
-    const progressByChapter = new Map(progressRows.map((p) => [p.chapterId, p]));
+    const progressByChapter = new Map(
+      progressRows.map((p) => [p.chapterId, p]),
+    );
     const titleByChapter = new Map(chapterTitles.map((c) => [c.id, c.title]));
 
     for (const [courseId, chapterIds] of chaptersByCourse) {
