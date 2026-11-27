@@ -524,6 +524,7 @@ export class QuizService {
         answer: string | null;
         studentAnswer?: any;
         isAnswerCorrect: boolean;
+        systemScore?: number | null;
       }> = [];
       // True once we have an authoritative set from the user's pinned version.
       // A pinned learner's empty set is a real "no quizzes in your version" —
@@ -673,6 +674,9 @@ export class QuizService {
             ? userAnswer?.studentAnswer != null
             : Boolean(userAnswer?.answer),
           isAnswerCorrect: userAnswer?.isAnswerCorrect,
+          // Partial credit in [0, 1] (typed questions; null for legacy), so
+          // the summary can say "Partly correct" and score like the server.
+          systemScore: userAnswer?.systemScore ?? null,
           studentAnswer: userAnswer?.studentAnswer ?? null,
           ...(isStudentRole
             ? {

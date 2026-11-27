@@ -189,6 +189,7 @@ describe('quiz feedback — pure helpers', () => {
         answerItems: [
           { label: 'b) Protect workers from harm', isCorrect: true },
         ],
+        missed: 0,
       });
     });
 
@@ -348,6 +349,55 @@ describe('quiz feedback — pure helpers', () => {
       ]);
     });
 
+    it('MULTIPLE_CHOICE two right picks out of four: says 2 right options were missed (never which)', () => {
+      const quiz = {
+        type: QuestionType.MULTIPLE_CHOICE,
+        content: {
+          options: ['Fuel', 'Heat', 'Oxygen', 'Chain', 'Smoke'].map((t) => ({
+            id: t,
+            text: t,
+          })),
+          correctOptionIds: ['Fuel', 'Heat', 'Oxygen', 'Chain'],
+        },
+        feedback: null,
+      };
+      const result = resolveLearnerFeedback(
+        quiz,
+        { studentAnswer: { selectedOptionIds: ['Fuel', 'Heat'] } },
+        false,
+        'course-1',
+        LESSONS,
+      );
+      expect(result.answerItems).toEqual([
+        { label: 'Fuel', isCorrect: true },
+        { label: 'Heat', isCorrect: true },
+      ]);
+      expect(result.missed).toBe(2);
+      // A full answer misses nothing; one-answer types never count misses.
+      expect(
+        resolveLearnerFeedback(
+          quiz,
+          {
+            studentAnswer: {
+              selectedOptionIds: ['Fuel', 'Heat', 'Oxygen', 'Chain'],
+            },
+          },
+          true,
+          'course-1',
+          LESSONS,
+        ).missed,
+      ).toBe(0);
+      expect(
+        resolveLearnerFeedback(
+          LEGACY_QUIZ,
+          { answer: 'a) Avoid prosecution' },
+          false,
+          'course-1',
+          LESSONS,
+        ).missed,
+      ).toBe(0);
+    });
+
     it('TRUE_FALSE: keyed by "true"/"false"', () => {
       const quiz = {
         type: QuestionType.TRUE_FALSE,
@@ -427,6 +477,7 @@ describe('quiz feedback — pure helpers', () => {
           { label: '2. Report it', isCorrect: false },
           { label: '3. Help the injured person', isCorrect: false },
         ],
+        missed: 0,
       });
     });
 
@@ -696,6 +747,7 @@ describe('quiz feedback — pure helpers', () => {
         explanations: [],
         selected: ['a) Avoid prosecution'],
         answerItems: [{ label: 'a) Avoid prosecution', isCorrect: false }],
+        missed: 0,
       });
     });
   });
@@ -1003,6 +1055,9 @@ describe('QuizService — feedback', () => {
       });
       expect(unanswered.userAnswered).toBe(false);
       expect(unanswered.feedback).toBeNull();
+      // Legacy answers carry no partial score; nothing is invented.
+      expect(answered.systemScore).toBeNull();
+      expect(unanswered.systemScore).toBeNull();
       for (const row of result.data) {
         expect(row).not.toHaveProperty('answer');
         expect(JSON.stringify(row)).not.toContain('Correct. Employers');

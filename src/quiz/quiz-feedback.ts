@@ -75,6 +75,13 @@ export type LearnerQuizFeedback = {
    * they answered.
    */
   answerItems: Array<{ label: string; isCorrect: boolean | null }>;
+  /**
+   * Multi-select only: how many right options the learner did NOT pick
+   * ("you missed 2"), so two right picks out of four are not mistaken for a
+   * full answer. Says how many, never which. 0 for every other type, and
+   * when the answer key was edited after they answered.
+   */
+  missed: number;
 };
 
 /** Rich text plus Tiptap's JSON doc is verbose; this is a sanity cap only. */
@@ -503,12 +510,26 @@ export function resolveLearnerFeedback(
         ? matchingItems(quiz.content, stored.studentAnswer)
         : allPicks.map((p) => ({ label: p.label, isCorrect: p.isCorrect }));
 
+  let missed = 0;
+  if (multiSelect && !keyChanged) {
+    const rightIds =
+      quiz.type === QuestionType.VISUAL_ACTIVITY
+        ? [...visualActivityCorrectIds(quiz.content)]
+        : (Array.isArray(asRecord(quiz.content).correctOptionIds)
+            ? (asRecord(quiz.content).correctOptionIds as unknown[])
+            : []
+          ).filter((id): id is string => typeof id === 'string');
+    const pickedKeys = new Set(picks.map((p) => p.key));
+    missed = new Set(rightIds.filter((id) => !pickedKeys.has(id))).size;
+  }
+
   return {
     explanations,
     selected: allPicks.map((p) => p.label),
     answerItems: keyChanged
       ? items.map((item) => ({ ...item, isCorrect: null }))
       : items,
+    missed,
   };
 }
 

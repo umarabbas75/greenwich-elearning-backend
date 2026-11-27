@@ -72,7 +72,8 @@ all, the column is cleared.
     "selected": ["a) Avoid prosecution"],          // options picked ([] for ordering/matching)
     "answerItems": [                                // the learner's answer, item by item
       { "label": "a) Avoid prosecution", "isCorrect": false }
-    ]
+    ],
+    "missed": 0                                     // multi-select: right options not picked
   }
   ```
   - There is one block for each picked option that has feedback, right or wrong.
@@ -86,6 +87,9 @@ all, the column is cleared.
 
     The card lists them when there is more than one item. The results summary always
     lists them.
+  - `missed` (multi-select only) is how many right options the learner did not pick. It
+    gives the number, never which ones, so a partial answer like "Fuel ✓ Heat ✓" is
+    not mistaken for a full one.
   - Option keys match exactly; only a fill-in word ignores case.
   - For a one-answer question, the block's `isCorrect` follows the stored grade.
   - If the answer key was edited after the learner answered (their answer would be
@@ -94,7 +98,9 @@ all, the column is cleared.
     `answerItems` carry `isCorrect: null` (unmarked).
   `review` is resolved for the learner's course, and links to other courses are dropped.
 - `GET /quizzes/getAllAssignQuizzes/:chapterId` (learner): each **answered** row
-  carries `feedback` (same shape). Unanswered rows carry `feedback: null`. The
+  carries `feedback` (same shape) and `systemScore`, the partial credit in [0, 1]
+  (null for legacy), so the summary can show "Partly correct" and score the attempt
+  the way the server does. Unanswered rows carry `feedback: null`. The
   feedback explains the answer, so it is never sent before the question is answered.
 
 ## Behaviour change: one graded answer per question per attempt
