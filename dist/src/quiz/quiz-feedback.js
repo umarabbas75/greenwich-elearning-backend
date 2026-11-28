@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isStoredAnswerComplete = exports.resolveLearnerFeedback = exports.reviewSectionIdsForCourse = exports.readQuizFeedback = exports.filterReviewLinks = exports.reviewLinks = exports.normalizeQuizFeedback = exports.isRichTextEmpty = void 0;
+exports.isStoredAnswerComplete = exports.answerKeyLabels = exports.resolveLearnerFeedback = exports.reviewSectionIdsForCourse = exports.readQuizFeedback = exports.filterReviewLinks = exports.reviewLinks = exports.normalizeQuizFeedback = exports.isRichTextEmpty = void 0;
 const common_1 = require("@nestjs/common");
 const client_1 = require("@prisma/client");
 const question_grading_1 = require("../utils/question-grading");
@@ -311,23 +311,12 @@ function resolveLearnerFeedback(quiz, stored, isAnswerCorrect, courseId, lessons
         : quiz.type === client_1.QuestionType.MATCHING
             ? matchingItems(quiz.content, stored.studentAnswer)
             : allPicks.map((p) => ({ label: p.label, isCorrect: p.isCorrect }));
-    let missed = 0;
-    if (multiSelect && !keyChanged) {
-        const rightIds = quiz.type === client_1.QuestionType.VISUAL_ACTIVITY
-            ? [...(0, question_grading_1.visualActivityCorrectIds)(quiz.content)]
-            : (Array.isArray(asRecord(quiz.content).correctOptionIds)
-                ? asRecord(quiz.content).correctOptionIds
-                : []).filter((id) => typeof id === 'string');
-        const pickedKeys = new Set(picks.map((p) => p.key));
-        missed = new Set(rightIds.filter((id) => !pickedKeys.has(id))).size;
-    }
     return {
         explanations,
         selected: allPicks.map((p) => p.label),
         answerItems: keyChanged
             ? items.map((item) => ({ ...item, isCorrect: null }))
             : items,
-        missed,
     };
 }
 exports.resolveLearnerFeedback = resolveLearnerFeedback;
@@ -367,6 +356,61 @@ function matchingItems(rawContent, rawAnswer) {
         };
     });
 }
+function answerKeyLabels(quiz) {
+    if (!quiz.type)
+        return quiz.answer ? [quiz.answer] : [];
+    const content = asRecord(quiz.content);
+    const options = (Array.isArray(content.options) ? content.options : []).map(asRecord);
+    const optionTexts = (isRight) => options.filter((o) => isRight(o.id)).map((o) => String(o.text ?? ''));
+    switch (quiz.type) {
+        case client_1.QuestionType.SINGLE_CHOICE:
+            return optionTexts((id) => id === content.correctOptionId);
+        case client_1.QuestionType.MULTIPLE_CHOICE: {
+            const right = Array.isArray(content.correctOptionIds)
+                ? content.correctOptionIds
+                : [];
+            return optionTexts((id) => right.includes(id));
+        }
+        case client_1.QuestionType.VISUAL_ACTIVITY: {
+            const right = (0, question_grading_1.visualActivityCorrectIds)(content);
+            return optionTexts((id) => typeof id === 'string' && right.has(id));
+        }
+        case client_1.QuestionType.TRUE_FALSE:
+            return typeof content.correctAnswer === 'boolean'
+                ? [content.correctAnswer ? 'True' : 'False']
+                : [];
+        case client_1.QuestionType.FILL_IN_THE_BLANK: {
+            if (typeof content.correctAnswer !== 'string')
+                return [];
+            const right = content.correctAnswer.trim();
+            if (!right)
+                return [];
+            const words = Array.isArray(content.wordBank)
+                ? content.wordBank
+                : [];
+            const asListed = words.find((w) => typeof w === 'string' &&
+                w.trim().toLowerCase() === right.toLowerCase());
+            return [typeof asListed === 'string' ? asListed.trim() : right];
+        }
+        case client_1.QuestionType.ORDERING: {
+            const items = (Array.isArray(content.items) ? content.items : []).map(asRecord);
+            const order = Array.isArray(content.correctOrder)
+                ? content.correctOrder
+                : [];
+            return order
+                .map((id) => items.find((item) => item.id === id))
+                .filter((item) => Boolean(item))
+                .map((item, index) => `${index + 1}. ${String(item.text ?? '')}`);
+        }
+        case client_1.QuestionType.MATCHING:
+            return (Array.isArray(content.pairs) ? content.pairs : [])
+                .map(asRecord)
+                .map((pair) => `${String(pair.left ?? '')} → ${String(pair.right ?? '')}`);
+        default:
+            return [];
+    }
+}
+exports.answerKeyLabels = answerKeyLabels;
 function gradeNow(quiz, stored) {
     if (!quiz.type)
         return Boolean(stored.answer) && stored.answer == quiz.answer;

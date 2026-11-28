@@ -351,6 +351,7 @@ let QuizService = QuizService_1 = class QuizService {
             let quizzes = [];
             let userAnswers = [];
             let resolvedFromVersion = false;
+            let hasPassed = false;
             if (role === 'user') {
                 const uc = courseId
                     ? await this.prisma.userCourse.findUnique({
@@ -367,7 +368,7 @@ let QuizService = QuizService_1 = class QuizService {
                         enrolledVersionId: versionId,
                     }
                     : undefined;
-                const [, versionQuizzes, answers] = await Promise.all([
+                const [, versionQuizzes, answers, progress] = await Promise.all([
                     (0, chapter_progression_1.assertChapterAccessible)(this.prisma, this.config, userId, chapterId, userEmail, gateCtx),
                     courseId
                         ? this.courseVersionService.getVersionQuizzesForChapter(userId, courseId, chapterId, false, versionId)
@@ -375,8 +376,13 @@ let QuizService = QuizService_1 = class QuizService {
                     this.prisma.quizAnswer.findMany({
                         where: { userId, chapterId },
                     }),
+                    this.prisma.quizProgress.findUnique({
+                        where: { userId_chapterId: { userId, chapterId } },
+                        select: { isPassed: true },
+                    }),
                 ]);
                 userAnswers = answers;
+                hasPassed = progress?.isPassed === true;
                 if (versionQuizzes !== null) {
                     quizzes = versionQuizzes;
                     resolvedFromVersion = true;
@@ -430,6 +436,10 @@ let QuizService = QuizService_1 = class QuizService {
                 })
                 : [];
             const review = await this.loadReviewLessons(answerKeys.map((k) => k.feedback), chapterId, courseId);
+            const revealAnswers = isStudentRole &&
+                hasPassed &&
+                quizzes.length > 0 &&
+                answeredQuizIds.length === quizzes.length;
             const updatedUserQuizData = quizzes?.map((item) => {
                 const userAnswer = userAnswers.find((ua) => ua.quizId === item.id);
                 const isTyped = Boolean(item.type);
@@ -450,6 +460,9 @@ let QuizService = QuizService_1 = class QuizService {
                             feedback: answerKey && userAnswer
                                 ? (0, quiz_feedback_1.resolveLearnerFeedback)(answerKey, userAnswer, userAnswer.isAnswerCorrect, review.courseId, review.lessons)
                                 : null,
+                            ...(revealAnswers && answerKey
+                                ? { rightAnswer: (0, quiz_feedback_1.answerKeyLabels)(answerKey) }
+                                : {}),
                         }
                         : {}),
                 };
@@ -626,7 +639,16 @@ let QuizService = QuizService_1 = class QuizService {
     }
     async retakeChapterQuiz(userId, chapterId, userEmail) {
         try {
-            await (0, chapter_progression_1.assertChapterAccessible)(this.prisma, this.config, userId, chapterId, userEmail);
+            const [, progress] = await Promise.all([
+                (0, chapter_progression_1.assertChapterAccessible)(this.prisma, this.config, userId, chapterId, userEmail),
+                this.prisma.quizProgress.findUnique({
+                    where: { userId_chapterId: { userId, chapterId } },
+                    select: { isPassed: true },
+                }),
+            ]);
+            if (progress?.isPassed) {
+                throw new common_1.BadRequestException('You have already passed this quiz, so it cannot be retaken.');
+            }
             await this.prisma.quizAnswer.deleteMany({
                 where: {
                     userId,

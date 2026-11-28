@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.stripCorrectAnswerFields = exports.shuffleArray = exports.calculateAutoScore = exports.visualActivityCorrectIds = exports.QUIZ_QUESTION_TYPES = void 0;
+exports.stripCorrectAnswerFields = exports.scrambled = exports.calculateAutoScore = exports.visualActivityCorrectIds = exports.QUIZ_QUESTION_TYPES = void 0;
 const client_1 = require("@prisma/client");
 exports.QUIZ_QUESTION_TYPES = [
     client_1.QuestionType.SINGLE_CHOICE,
@@ -77,26 +77,51 @@ function calculateAutoScore(type, content, answer, maxMarks) {
     }
 }
 exports.calculateAutoScore = calculateAutoScore;
-function shuffleArray(arr) {
-    const a = [...arr];
-    for (let i = a.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [a[i], a[j]] = [a[j], a[i]];
+function hash32(text) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 0x01000193);
     }
-    return a;
+    return h >>> 0;
 }
-exports.shuffleArray = shuffleArray;
+function scrambled(list, idOf, answer) {
+    const out = [...list];
+    let seed = hash32(out.map(idOf).join('\u0000'));
+    const random = () => {
+        seed = (seed + 0x6d2b79f5) >>> 0;
+        let t = seed;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+    }
+    const isAnswer = out.length === answer.length &&
+        out.every((item, i) => idOf(item) === answer[i]);
+    if (out.length >= 3 && isAnswer)
+        out.push(out.shift());
+    return out;
+}
+exports.scrambled = scrambled;
 function stripCorrectAnswerFields(content) {
     if (!content)
         return content;
     const sanitized = { ...content };
+    if (Array.isArray(sanitized.items) && sanitized.items.length > 1) {
+        const rightOrder = Array.isArray(content.correctOrder)
+            ? content.correctOrder
+            : sanitized.items.map((item) => item?.id);
+        sanitized.items = scrambled(sanitized.items, (item) => String(item?.id), rightOrder.map(String));
+    }
     delete sanitized.correctOptionId;
     delete sanitized.correctOptionIds;
     delete sanitized.correctAnswer;
     delete sanitized.correctOrder;
     if (sanitized.pairs) {
-        const categories = shuffleArray(sanitized.pairs.map((p) => ({ id: p.id, text: p.right })));
-        sanitized.categories = categories;
+        sanitized.categories = scrambled(sanitized.pairs.map((p) => ({ id: p.id, text: p.right })), (category) => String(category.id), sanitized.pairs.map((p) => String(p.id)));
         sanitized.pairs = sanitized.pairs.map((p) => ({
             id: p.id,
             left: p.left,
