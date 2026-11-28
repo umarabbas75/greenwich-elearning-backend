@@ -34,6 +34,12 @@ summary shows the right answer for each question they missed. A passed quiz cann
 retaken (`retakeChapterQuiz` refuses; the results page only offered a retake before a
 pass anyway), so revealing the answers cannot help a later attempt.
 
+A shared bank quiz is answered separately in each course's chapter. So its right
+answer is withheld while the learner can still answer it in a chapter of another
+course they are enrolled in and have not passed. (Removed placements count, since a
+pinned learner may still be served them.) This does not cover a course the learner
+enrols in later.
+
 Known gaps, visible only with browser dev tools: MATCHING's served right-hand items
 keep the pair ids, so the ids link each left item to its match; and the per-question
 partial score (`systemScore`) can be worked back to how many options are right.
@@ -136,7 +142,8 @@ all, the column is cleared.
   the learner's answer, so it is never sent before the question is answered. After a
   pass (and with every question answered) each row also carries `rightAnswer`, a list
   of labels: the right option(s), word or True/False, the right order (`"1. …"`) or
-  the right matches (`"left → right"`).
+  the right matches (`"left → right"`). A row whose quiz the learner can still answer
+  in another course's chapter they have not passed has no `rightAnswer`.
 
 ## Behaviour change: one graded answer per question per attempt
 
@@ -164,8 +171,10 @@ the report keeps a pass and the best score; it only adds one to `totalAttempts`.
 The grader read a visual question's right options only from `options[].isCorrect`
 (the assessment shape). The admin quiz form stores them as `correctOptionIds`, so
 every visual quiz question built in the form scored 0. It now accepts both shapes
-(`visualActivityCorrectIds` in `src/utils/question-grading.ts`), and assessments are
-unchanged. Answers already stored keep their old grade; only new answers are affected.
+(`visualActivityCorrectIds` in `src/utils/question-grading.ts`). The assessment
+question form stores `correctOptionIds` too, so new attempts on form-built visual
+assessment questions now score correctly as well (they also scored 0 before).
+Answers already stored keep their old grade; only new answers are affected.
 
 As of 26 Nov 2026 prod had no VISUAL_ACTIVITY quiz questions, so no stored answer was
 affected and nothing needed re-grading.

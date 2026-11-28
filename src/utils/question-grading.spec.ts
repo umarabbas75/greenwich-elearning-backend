@@ -124,6 +124,38 @@ describe('question-grading', () => {
       ).toBeCloseTo(2 / 3);
     });
 
+    it('MATCHING: each pair counts once, so a hand-made answer cannot score above full marks', () => {
+      const content = { pairs: [{ id: 'p1' }, { id: 'p2' }] };
+      const grade = (pairs: Array<{ leftId: string; rightId: string }>) =>
+        calculateAutoScore(QuestionType.MATCHING, content, { pairs }, 1);
+
+      // One right pair sent three times: still 1 of 2.
+      expect(
+        grade([
+          { leftId: 'p1', rightId: 'p1' },
+          { leftId: 'p1', rightId: 'p1' },
+          { leftId: 'p1', rightId: 'p1' },
+        ]),
+      ).toBe(0.5);
+      // Made-up ids matched to themselves are not the question's pairs.
+      expect(
+        grade([
+          { leftId: 'x', rightId: 'x' },
+          { leftId: 'y', rightId: 'y' },
+          { leftId: 'z', rightId: 'z' },
+        ]),
+      ).toBe(0);
+      // The first match given for a left item is the one graded (as the
+      // learner feedback shows it).
+      expect(
+        grade([
+          { leftId: 'p1', rightId: 'p2' },
+          { leftId: 'p1', rightId: 'p1' },
+          { leftId: 'p2', rightId: 'p2' },
+        ]),
+      ).toBe(0.5);
+    });
+
     it('VISUAL_ACTIVITY: behaves like SINGLE_CHOICE when allowMultiple is false', () => {
       const content = {
         allowMultiple: false,

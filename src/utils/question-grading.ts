@@ -101,8 +101,13 @@ export function calculateAutoScore(
       const pairs: Array<{ id: string }> = content.pairs ?? [];
       const givenPairs: Array<{ leftId: string; rightId: string }> =
         answer.pairs ?? [];
-      const correct = givenPairs.filter(
-        (gp) => gp.leftId === gp.rightId,
+      // Each of the question's pairs counts once, by what its left item was
+      // matched to. Counting the submitted pairs let a hand-made answer
+      // (repeated or made-up ids matched to themselves) score above full
+      // marks and pass a quiz or an assessment on its own.
+      const correct = pairs.filter(
+        (pair) =>
+          givenPairs.find((gp) => gp?.leftId === pair.id)?.rightId === pair.id,
       ).length;
       return pairs.length === 0 ? 0 : (correct / pairs.length) * maxMarks;
     }

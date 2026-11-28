@@ -256,6 +256,50 @@ export class QuizService {
   }
 
   /**
+   * The quizzes (of `quizIds`) this learner can still answer in a chapter of
+   * another course they are enrolled in, because they have not passed that
+   * chapter's quiz. A bank quiz can be shared by several courses, so showing
+   * its right answer here would give it away there. Removed placements and
+   * archived chapters count too: a pinned learner may still be served them.
+   */
+  private async quizzesOpenInOtherCourses(
+    userId: string,
+    chapterId: string,
+    courseId: string | null,
+    quizIds: string[],
+  ): Promise<Set<string>> {
+    if (quizIds.length === 0) return new Set();
+    const placements = await this.prisma.chapterQuiz.findMany({
+      where: {
+        quizId: { in: quizIds },
+        chapterId: { not: chapterId },
+        chapter: {
+          module: {
+            ...(courseId ? { courseId: { not: courseId } } : {}),
+            course: { users: { some: { userId } } },
+          },
+        },
+      },
+      select: { quizId: true, chapterId: true },
+    });
+    if (placements.length === 0) return new Set();
+    const passed = await this.prisma.quizProgress.findMany({
+      where: {
+        userId,
+        isPassed: true,
+        chapterId: { in: [...new Set(placements.map((p) => p.chapterId))] },
+      },
+      select: { chapterId: true },
+    });
+    const passedChapters = new Set(passed.map((p) => p.chapterId));
+    return new Set(
+      placements
+        .filter((p) => !passedChapters.has(p.chapterId))
+        .map((p) => p.quizId),
+    );
+  }
+
+  /**
    * Every live lesson of a course in course order (unit › chapter › lesson),
    * for the admin's "lesson to review" picker in the quiz form.
    */
@@ -678,6 +722,17 @@ export class QuizService {
         hasPassed &&
         quizzes.length > 0 &&
         answeredQuizIds.length === quizzes.length;
+      // A shared bank quiz is answered separately in each course's chapter,
+      // so its right answer is still withheld while the learner can answer
+      // it in another course's chapter they have not passed.
+      const openElsewhere = revealAnswers
+        ? await this.quizzesOpenInOtherCourses(
+            userId,
+            chapterId,
+            courseId ?? null,
+            answeredQuizIds,
+          )
+        : new Set<string>();
       const updatedUserQuizData = quizzes?.map((item) => {
         const userAnswer = userAnswers.find((ua) => ua.quizId === item.id);
         const isTyped = Boolean(item.type);
@@ -708,7 +763,7 @@ export class QuizService {
                         review.lessons,
                       )
                     : null,
-                ...(revealAnswers && answerKey
+                ...(revealAnswers && answerKey && !openElsewhere.has(item.id)
                   ? { rightAnswer: answerKeyLabels(answerKey) }
                   : {}),
               }

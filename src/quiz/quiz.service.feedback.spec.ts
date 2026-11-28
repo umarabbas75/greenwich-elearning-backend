@@ -1181,6 +1181,27 @@ describe('QuizService — feedback', () => {
         },
       ];
       const keys = [LEGACY_QUIZ, { ...LEGACY_QUIZ, id: 'quiz-2' }];
+      /** Chapters of the learner's other courses that use these quizzes. */
+      let otherCoursePlacements: Array<{ quizId: string; chapterId: string }>;
+      /** Chapters whose quiz the learner has passed. */
+      let passedChapters: string[];
+
+      beforeEach(() => {
+        otherCoursePlacements = [];
+        passedChapters = [];
+        const livePlacements =
+          prisma.chapterQuiz.findMany.getMockImplementation();
+        prisma.chapterQuiz.findMany.mockImplementation((args: any) =>
+          args?.where?.quizId
+            ? Promise.resolve(otherCoursePlacements)
+            : livePlacements(args),
+        );
+        prisma.quizProgress.findMany = jest.fn(async (args: any) =>
+          passedChapters
+            .filter((id) => args.where.chapterId.in.includes(id))
+            .map((chapterId) => ({ chapterId })),
+        );
+      });
 
       it('passed and every question answered: each question carries its right answer', async () => {
         prisma.quizProgress.findUnique.mockResolvedValue({ isPassed: true });
@@ -1214,6 +1235,62 @@ describe('QuizService — feedback', () => {
           expect(row).not.toHaveProperty('rightAnswer');
           expect(row).not.toHaveProperty('answer');
         }
+        // Nothing to reveal: other courses' chapters are not even looked up.
+        expect(prisma.chapterQuiz.findMany).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({ quizId: expect.anything() }),
+          }),
+        );
+      });
+
+      it('a quiz shared with another course: withheld while the learner can still answer it there', async () => {
+        prisma.quizProgress.findUnique.mockResolvedValue({ isPassed: true });
+        prisma.quizAnswer.findMany.mockResolvedValue(answeredBoth);
+        prisma.quiz.findMany.mockResolvedValue(keys);
+        otherCoursePlacements = [{ quizId: 'quiz-2', chapterId: 'ch-other' }];
+
+        const result: any = await service.getAllAssignQuizzes(
+          'ch-1',
+          'user',
+          'user-1',
+        );
+
+        expect(prisma.chapterQuiz.findMany).toHaveBeenCalledWith({
+          where: {
+            quizId: { in: ['quiz-1', 'quiz-2'] },
+            chapterId: { not: 'ch-1' },
+            chapter: {
+              module: {
+                courseId: { not: 'course-1' },
+                course: { users: { some: { userId: 'user-1' } } },
+              },
+            },
+          },
+          select: { quizId: true, chapterId: true },
+        });
+        expect(result.data[0].rightAnswer).toEqual([
+          'b) Protect workers from harm',
+        ]);
+        expect(result.data[1]).not.toHaveProperty('rightAnswer');
+      });
+
+      it('a quiz shared with another course: shown once that chapter is passed too', async () => {
+        prisma.quizProgress.findUnique.mockResolvedValue({ isPassed: true });
+        prisma.quizAnswer.findMany.mockResolvedValue(answeredBoth);
+        prisma.quiz.findMany.mockResolvedValue(keys);
+        otherCoursePlacements = [{ quizId: 'quiz-2', chapterId: 'ch-other' }];
+        passedChapters = ['ch-other'];
+
+        const result: any = await service.getAllAssignQuizzes(
+          'ch-1',
+          'user',
+          'user-1',
+        );
+
+        expect(result.data.map((row: any) => row.rightAnswer)).toEqual([
+          ['b) Protect workers from harm'],
+          ['b) Protect workers from harm'],
+        ]);
       });
 
       it('passed but a question is unanswered (e.g. added later): none until it is answered', async () => {
