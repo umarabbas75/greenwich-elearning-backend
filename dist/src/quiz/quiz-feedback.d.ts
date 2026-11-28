@@ -28,6 +28,7 @@ export type LearnerQuizFeedback = {
         isCorrect: boolean | null;
         key?: string;
     }>;
+    guessed: boolean;
 };
 export declare function isRichTextEmpty(value: string | null | undefined): boolean;
 export declare function normalizeQuizFeedback(raw: unknown): QuizFeedback | typeof Prisma.DbNull | undefined;
@@ -49,6 +50,7 @@ type StoredAnswer = {
 };
 export declare function reviewSectionIdsForCourse(quizFeedback: unknown, courseId: string): string[];
 export declare function resolveLearnerFeedback(quiz: GradableQuiz, stored: StoredAnswer, isAnswerCorrect: boolean, courseId: string | null, lessons: Map<string, ReviewLesson>): LearnerQuizFeedback;
+export declare function tickedEveryOption(quiz: GradableQuiz, studentAnswer: unknown): boolean;
 export declare function answerKeyLabels(quiz: GradableQuiz): string[];
 export declare function isStoredAnswerComplete(quiz: {
     type: QuestionType | null;

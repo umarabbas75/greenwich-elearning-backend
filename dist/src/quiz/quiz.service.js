@@ -151,6 +151,15 @@ let QuizService = QuizService_1 = class QuizService {
         }
         return { courseId, lessons };
     }
+    async quizIdsWithFeedback(quizIds) {
+        if (quizIds.length === 0)
+            return new Set();
+        const rows = await this.prisma.quiz.findMany({
+            where: { id: { in: quizIds }, feedback: { not: client_1.Prisma.DbNull } },
+            select: { id: true },
+        });
+        return new Set(rows.map((row) => row.id));
+    }
     async quizzesOpenInOtherCourses(userId, chapterId, courseId, quizIds) {
         if (quizIds.length === 0)
             return new Set();
@@ -279,6 +288,12 @@ let QuizService = QuizService_1 = class QuizService {
             else if (query?.assigned === false) {
                 conditions.push({ placements: { none: chapter_quiz_1.VISIBLE_PLACEMENT } });
             }
+            if (query?.hasFeedback === true) {
+                conditions.push({ feedback: { not: client_1.Prisma.DbNull } });
+            }
+            else if (query?.hasFeedback === false) {
+                conditions.push({ feedback: { equals: client_1.Prisma.DbNull } });
+            }
             if (query?.courseId) {
                 conditions.push({
                     placements: {
@@ -325,10 +340,12 @@ let QuizService = QuizService_1 = class QuizService {
                     }),
                     this.prisma.quiz.count({ where }),
                 ]);
+                const withFeedback = await this.quizIdsWithFeedback(rows.map((row) => row.id));
                 quizzes = rows.map(({ placements, ...quiz }) => {
                     const chapters = placements.map((p) => p.chapter);
                     return {
                         ...(0, chapter_quiz_1.withoutLegacyQuizFields)(quiz),
+                        hasFeedback: withFeedback.has(quiz.id),
                         chapters,
                         chapterId: chapters[0]?.id ?? null,
                         chapter: chapters[0] ?? null,
@@ -474,6 +491,9 @@ let QuizService = QuizService_1 = class QuizService {
             const openElsewhere = revealAnswers
                 ? await this.quizzesOpenInOtherCourses(userId, chapterId, courseId ?? null, answeredQuizIds)
                 : new Set();
+            const withFeedback = isStudentRole
+                ? new Set()
+                : await this.quizIdsWithFeedback(quizzes.map((item) => item.id));
             const updatedUserQuizData = quizzes?.map((item) => {
                 const userAnswer = userAnswers.find((ua) => ua.quizId === item.id);
                 const isTyped = Boolean(item.type);
@@ -489,6 +509,7 @@ let QuizService = QuizService_1 = class QuizService {
                     isAnswerCorrect: userAnswer?.isAnswerCorrect,
                     systemScore: userAnswer?.systemScore ?? null,
                     studentAnswer: userAnswer?.studentAnswer ?? null,
+                    ...(isStudentRole ? {} : { hasFeedback: withFeedback.has(item.id) }),
                     ...(isStudentRole
                         ? {
                             feedback: answerKey && userAnswer
@@ -1387,7 +1408,9 @@ let QuizService = QuizService_1 = class QuizService {
                     throw new common_1.BadRequestException('studentAnswer is required for this quiz question');
                 }
                 const score = (0, question_grading_1.calculateAutoScore)(quiz.type, quiz.content, body.studentAnswer, QUIZ_QUESTION_MAX_MARKS);
-                systemScore = score ?? 0;
+                systemScore = (0, quiz_feedback_1.tickedEveryOption)(quiz, body.studentAnswer)
+                    ? 0
+                    : score ?? 0;
                 isAnswerCorrect = systemScore >= QUIZ_QUESTION_MAX_MARKS;
             }
             else {

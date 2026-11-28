@@ -25,7 +25,7 @@ let QuizController = class QuizController {
     getQuiz(params, user) {
         return this.appService.getQuiz(params.id, user.role);
     }
-    getAllQuizzes(user, search, page, pageSize, courseId, assigned, includeArchived, chapterId, excludeChapterId) {
+    getAllQuizzes(user, search, page, pageSize, courseId, assigned, includeArchived, chapterId, excludeChapterId, hasFeedback) {
         return this.appService.getAllQuizzes(user.role, {
             search,
             page: page ? Number(page) : undefined,
@@ -34,6 +34,11 @@ let QuizController = class QuizController {
             chapterId,
             excludeChapterId,
             assigned: assigned === 'true' ? true : assigned === 'false' ? false : undefined,
+            hasFeedback: hasFeedback === 'true'
+                ? true
+                : hasFeedback === 'false'
+                    ? false
+                    : undefined,
             includeArchived: includeArchived === 'true',
         });
     }
@@ -111,8 +116,9 @@ __decorate([
     __param(6, (0, common_1.Query)('includeArchived')),
     __param(7, (0, common_1.Query)('chapterId')),
     __param(8, (0, common_1.Query)('excludeChapterId')),
+    __param(9, (0, common_1.Query)('hasFeedback')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, String, String, String, String, String, String, String, String]),
+    __metadata("design:paramtypes", [Object, String, String, String, String, String, String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], QuizController.prototype, "getAllQuizzes", null);
 __decorate([

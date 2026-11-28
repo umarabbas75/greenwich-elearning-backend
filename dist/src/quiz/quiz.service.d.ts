@@ -13,6 +13,7 @@ export declare class QuizService {
     private autoPublishAfterQuizChange;
     private checkReviewLessons;
     private loadReviewLessons;
+    private quizIdsWithFeedback;
     private quizzesOpenInOtherCourses;
     getReviewLessons(courseId: string, role: string): Promise<ResponseDto>;
     getQuiz(id: string, role: string): Promise<ResponseDto>;
@@ -24,6 +25,7 @@ export declare class QuizService {
         chapterId?: string;
         excludeChapterId?: string;
         assigned?: boolean;
+        hasFeedback?: boolean;
         includeArchived?: boolean;
     }): Promise<ResponseDto>;
     getAllAssignQuizzes(chapterId: string, role: string, userId: string, userEmail?: string | null): Promise<ResponseDto>;

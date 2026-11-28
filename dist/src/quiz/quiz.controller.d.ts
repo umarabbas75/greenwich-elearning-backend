@@ -5,7 +5,7 @@ export declare class QuizController {
     private readonly appService;
     constructor(appService: QuizService);
     getQuiz(params: ParamsDto, user: User): Promise<ResponseDto>;
-    getAllQuizzes(user: User, search?: string, page?: string, pageSize?: string, courseId?: string, assigned?: string, includeArchived?: string, chapterId?: string, excludeChapterId?: string): Promise<ResponseDto>;
+    getAllQuizzes(user: User, search?: string, page?: string, pageSize?: string, courseId?: string, assigned?: string, includeArchived?: string, chapterId?: string, excludeChapterId?: string, hasFeedback?: string): Promise<ResponseDto>;
     getReviewLessons(courseId: string, user: User): Promise<ResponseDto>;
     getAllAssignQuizzes(params: ParamsDto, user: User): Promise<ResponseDto>;
     reorderChapterQuizzes(body: UpdateChapterQuizOrderDto): Promise<ResponseDto>;

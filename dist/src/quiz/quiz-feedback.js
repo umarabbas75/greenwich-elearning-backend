@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isStoredAnswerComplete = exports.answerKeyLabels = exports.resolveLearnerFeedback = exports.reviewSectionIdsForCourse = exports.readQuizFeedback = exports.filterReviewLinks = exports.reviewLinks = exports.normalizeQuizFeedback = exports.isRichTextEmpty = void 0;
+exports.isStoredAnswerComplete = exports.answerKeyLabels = exports.tickedEveryOption = exports.resolveLearnerFeedback = exports.reviewSectionIdsForCourse = exports.readQuizFeedback = exports.filterReviewLinks = exports.reviewLinks = exports.normalizeQuizFeedback = exports.isRichTextEmpty = void 0;
 const common_1 = require("@nestjs/common");
 const client_1 = require("@prisma/client");
 const question_grading_1 = require("../utils/question-grading");
@@ -282,7 +282,8 @@ exports.reviewSectionIdsForCourse = reviewSectionIdsForCourse;
 function resolveLearnerFeedback(quiz, stored, isAnswerCorrect, courseId, lessons) {
     const feedback = readQuizFeedback(quiz.feedback);
     const keyChanged = gradeNow(quiz, stored) !== isAnswerCorrect;
-    const picks = keyChanged ? [] : pickedOptions(quiz, stored);
+    const guessed = tickedEveryOption(quiz, stored.studentAnswer);
+    const picks = keyChanged || guessed ? [] : pickedOptions(quiz, stored);
     const multiSelect = quiz.type === client_1.QuestionType.MULTIPLE_CHOICE ||
         (quiz.type === client_1.QuestionType.VISUAL_ACTIVITY &&
             (Boolean(asRecord(quiz.content).allowMultiple) ||
@@ -305,7 +306,7 @@ function resolveLearnerFeedback(quiz, stored, isAnswerCorrect, courseId, lessons
     const general = block(isAnswerCorrect ? feedback.correct : feedback.incorrect, null, null);
     if (general)
         explanations.push(general);
-    const allPicks = keyChanged ? pickedOptions(quiz, stored) : picks;
+    const allPicks = keyChanged || guessed ? pickedOptions(quiz, stored) : picks;
     const items = quiz.type === client_1.QuestionType.ORDERING
         ? orderingItems(quiz.content, stored.studentAnswer)
         : quiz.type === client_1.QuestionType.MATCHING
@@ -318,12 +319,36 @@ function resolveLearnerFeedback(quiz, stored, isAnswerCorrect, courseId, lessons
     return {
         explanations,
         selected: allPicks.map((p) => p.label),
-        answerItems: keyChanged
+        answerItems: keyChanged || guessed
             ? items.map((item) => ({ ...item, isCorrect: null }))
             : items,
+        guessed,
     };
 }
 exports.resolveLearnerFeedback = resolveLearnerFeedback;
+function tickedEveryOption(quiz, studentAnswer) {
+    if (quiz.type !== client_1.QuestionType.MULTIPLE_CHOICE &&
+        quiz.type !== client_1.QuestionType.VISUAL_ACTIVITY) {
+        return false;
+    }
+    const content = asRecord(quiz.content);
+    const optionIds = (Array.isArray(content.options) ? content.options : [])
+        .map((option) => asRecord(option).id)
+        .filter((id) => typeof id === 'string');
+    if (optionIds.length < 2)
+        return false;
+    const given = asRecord(studentAnswer).selectedOptionIds;
+    const picked = new Set(Array.isArray(given) ? given : []);
+    if (!optionIds.every((id) => picked.has(id)))
+        return false;
+    const right = quiz.type === client_1.QuestionType.VISUAL_ACTIVITY
+        ? (0, question_grading_1.visualActivityCorrectIds)(content)
+        : new Set(Array.isArray(content.correctOptionIds)
+            ? content.correctOptionIds
+            : []);
+    return !optionIds.every((id) => right.has(id));
+}
+exports.tickedEveryOption = tickedEveryOption;
 function orderingItems(rawContent, rawAnswer) {
     const content = asRecord(rawContent);
     const items = Array.isArray(content.items) ? content.items : [];
@@ -418,6 +443,8 @@ exports.answerKeyLabels = answerKeyLabels;
 function gradeNow(quiz, stored) {
     if (!quiz.type)
         return Boolean(stored.answer) && stored.answer == quiz.answer;
+    if (tickedEveryOption(quiz, stored.studentAnswer))
+        return false;
     const max = 1;
     try {
         const score = (0, question_grading_1.calculateAutoScore)(quiz.type, asRecord(quiz.content), stored.studentAnswer, max);
