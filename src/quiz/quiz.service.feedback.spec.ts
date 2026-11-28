@@ -7,6 +7,7 @@ import { CourseCompletionService } from '../course-completion/course-completion.
 import { PrismaService } from '../prisma/prisma.service';
 import { QuizService } from './quiz.service';
 import {
+  answerKeyLabels,
   isRichTextEmpty,
   normalizeQuizFeedback,
   resolveLearnerFeedback,
@@ -189,7 +190,6 @@ describe('quiz feedback — pure helpers', () => {
         answerItems: [
           { label: 'b) Protect workers from harm', isCorrect: true },
         ],
-        missed: 0,
       });
     });
 
@@ -332,7 +332,7 @@ describe('quiz feedback — pure helpers', () => {
         },
         feedback: {
           options: { b: { text: rich('<p>Not a reason.</p>') } },
-          incorrect: { text: rich('<p>Legal is a reason too.</p>') },
+          incorrect: { text: rich('<p>Think about every kind of reason.</p>') },
         },
       };
       expect(
@@ -345,57 +345,39 @@ describe('quiz feedback — pure helpers', () => {
         ).explanations.map((e) => [e.option, e.text]),
       ).toEqual([
         ['Cosmetic', rich('<p>Not a reason.</p>')],
-        [null, rich('<p>Legal is a reason too.</p>')],
+        [null, rich('<p>Think about every kind of reason.</p>')],
       ]);
     });
 
-    it('MULTIPLE_CHOICE two right picks out of four: says 2 right options were missed (never which)', () => {
+    it('MULTIPLE_CHOICE: marks only the picks, never anything about options not picked', () => {
       const quiz = {
         type: QuestionType.MULTIPLE_CHOICE,
         content: {
-          options: ['Fuel', 'Heat', 'Oxygen', 'Chain', 'Smoke'].map((t) => ({
-            id: t,
-            text: t,
-          })),
+          options: ['Fuel', 'Heat', 'Oxygen', 'Chain', 'CO2', 'Smoke'].map(
+            (t) => ({ id: t, text: t }),
+          ),
           correctOptionIds: ['Fuel', 'Heat', 'Oxygen', 'Chain'],
         },
         feedback: null,
       };
+      // Two wrong picks: a "you missed 4" count would tell them that every
+      // option left is right. Nothing about the others is sent.
       const result = resolveLearnerFeedback(
         quiz,
-        { studentAnswer: { selectedOptionIds: ['Fuel', 'Heat'] } },
+        { studentAnswer: { selectedOptionIds: ['CO2', 'Smoke'] } },
         false,
         'course-1',
         LESSONS,
       );
-      expect(result.answerItems).toEqual([
-        { label: 'Fuel', isCorrect: true },
-        { label: 'Heat', isCorrect: true },
-      ]);
-      expect(result.missed).toBe(2);
-      // A full answer misses nothing; one-answer types never count misses.
-      expect(
-        resolveLearnerFeedback(
-          quiz,
-          {
-            studentAnswer: {
-              selectedOptionIds: ['Fuel', 'Heat', 'Oxygen', 'Chain'],
-            },
-          },
-          true,
-          'course-1',
-          LESSONS,
-        ).missed,
-      ).toBe(0);
-      expect(
-        resolveLearnerFeedback(
-          LEGACY_QUIZ,
-          { answer: 'a) Avoid prosecution' },
-          false,
-          'course-1',
-          LESSONS,
-        ).missed,
-      ).toBe(0);
+      expect(result).toEqual({
+        explanations: [],
+        selected: ['CO2', 'Smoke'],
+        answerItems: [
+          { label: 'CO2', isCorrect: false },
+          { label: 'Smoke', isCorrect: false },
+        ],
+      });
+      expect(JSON.stringify(result)).not.toMatch(/Fuel|Heat|Oxygen|Chain/);
     });
 
     it('TRUE_FALSE: keyed by "true"/"false"', () => {
@@ -477,7 +459,6 @@ describe('quiz feedback — pure helpers', () => {
           { label: '2. Report it', isCorrect: false },
           { label: '3. Help the injured person', isCorrect: false },
         ],
-        missed: 0,
       });
     });
 
@@ -747,9 +728,92 @@ describe('quiz feedback — pure helpers', () => {
         explanations: [],
         selected: ['a) Avoid prosecution'],
         answerItems: [{ label: 'a) Avoid prosecution', isCorrect: false }],
-        missed: 0,
       });
     });
+  });
+});
+
+describe('answerKeyLabels (right answers, shown only after a pass)', () => {
+  it('legacy MCQ: the right option text', () => {
+    expect(answerKeyLabels(LEGACY_QUIZ)).toEqual([
+      'b) Protect workers from harm',
+    ]);
+    expect(answerKeyLabels({ ...LEGACY_QUIZ, answer: null })).toEqual([]);
+  });
+
+  it('choice types: the right option(s), in option order', () => {
+    const options = [
+      { id: 'a', text: 'Fuel' },
+      { id: 'b', text: 'Smoke' },
+      { id: 'c', text: 'Heat' },
+    ];
+    expect(
+      answerKeyLabels({
+        type: QuestionType.SINGLE_CHOICE,
+        content: { options, correctOptionId: 'c' },
+      }),
+    ).toEqual(['Heat']);
+    expect(
+      answerKeyLabels({
+        type: QuestionType.MULTIPLE_CHOICE,
+        content: { options, correctOptionIds: ['c', 'a'] },
+      }),
+    ).toEqual(['Fuel', 'Heat']);
+    // Assessment-style visual question: options marked isCorrect.
+    expect(
+      answerKeyLabels({
+        type: QuestionType.VISUAL_ACTIVITY,
+        content: {
+          options: options.map((o) => ({ ...o, isCorrect: o.id === 'b' })),
+        },
+      }),
+    ).toEqual(['Smoke']);
+  });
+
+  it('TRUE_FALSE and FILL_IN_THE_BLANK (the word as the word bank spells it)', () => {
+    expect(
+      answerKeyLabels({
+        type: QuestionType.TRUE_FALSE,
+        content: { correctAnswer: false },
+      }),
+    ).toEqual(['False']);
+    expect(
+      answerKeyLabels({
+        type: QuestionType.FILL_IN_THE_BLANK,
+        content: { wordBank: ['Hazard', 'Risk'], correctAnswer: 'risk' },
+      }),
+    ).toEqual(['Risk']);
+  });
+
+  it('ORDERING: the right order; MATCHING: the right pairs', () => {
+    expect(
+      answerKeyLabels({
+        type: QuestionType.ORDERING,
+        content: {
+          items: [
+            { id: 'i1', text: 'Plan' },
+            { id: 'i2', text: 'Do' },
+            { id: 'i3', text: 'Check' },
+          ],
+          correctOrder: ['i1', 'i2', 'i3'],
+        },
+      }),
+    ).toEqual(['1. Plan', '2. Do', '3. Check']);
+    expect(
+      answerKeyLabels({
+        type: QuestionType.MATCHING,
+        content: { pairs: [{ id: 'p1', left: 'Frequency', right: 'Hertz' }] },
+      }),
+    ).toEqual(['Frequency → Hertz']);
+  });
+
+  it('no answer key: nothing', () => {
+    expect(
+      answerKeyLabels({ type: QuestionType.ORDERING, content: { items: [] } }),
+    ).toEqual([]);
+    expect(
+      answerKeyLabels({ type: QuestionType.SINGLE_CHOICE, content: null }),
+    ).toEqual([]);
   });
 });
 
@@ -1101,6 +1165,74 @@ describe('QuizService — feedback', () => {
       );
     });
 
+    describe('right answers after a pass', () => {
+      const answeredBoth = [
+        {
+          quizId: 'quiz-1',
+          answer: 'a) Avoid prosecution',
+          studentAnswer: null,
+          isAnswerCorrect: false,
+        },
+        {
+          quizId: 'quiz-2',
+          answer: 'b) Protect workers from harm',
+          studentAnswer: null,
+          isAnswerCorrect: true,
+        },
+      ];
+      const keys = [LEGACY_QUIZ, { ...LEGACY_QUIZ, id: 'quiz-2' }];
+
+      it('passed and every question answered: each question carries its right answer', async () => {
+        prisma.quizProgress.findUnique.mockResolvedValue({ isPassed: true });
+        prisma.quizAnswer.findMany.mockResolvedValue(answeredBoth);
+        prisma.quiz.findMany.mockResolvedValue(keys);
+
+        const result: any = await service.getAllAssignQuizzes(
+          'ch-1',
+          'user',
+          'user-1',
+        );
+
+        expect(result.data.map((row: any) => row.rightAnswer)).toEqual([
+          ['b) Protect workers from harm'],
+          ['b) Protect workers from harm'],
+        ]);
+      });
+
+      it('not passed: no right answers, even with every question answered', async () => {
+        prisma.quizProgress.findUnique.mockResolvedValue({ isPassed: false });
+        prisma.quizAnswer.findMany.mockResolvedValue(answeredBoth);
+        prisma.quiz.findMany.mockResolvedValue(keys);
+
+        const result: any = await service.getAllAssignQuizzes(
+          'ch-1',
+          'user',
+          'user-1',
+        );
+
+        for (const row of result.data) {
+          expect(row).not.toHaveProperty('rightAnswer');
+          expect(row).not.toHaveProperty('answer');
+        }
+      });
+
+      it('passed but a question is unanswered (e.g. added later): none until it is answered', async () => {
+        prisma.quizProgress.findUnique.mockResolvedValue({ isPassed: true });
+        prisma.quizAnswer.findMany.mockResolvedValue([answeredBoth[0]]);
+        prisma.quiz.findMany.mockResolvedValue([LEGACY_QUIZ]);
+
+        const result: any = await service.getAllAssignQuizzes(
+          'ch-1',
+          'user',
+          'user-1',
+        );
+
+        for (const row of result.data) {
+          expect(row).not.toHaveProperty('rightAnswer');
+        }
+      });
+    });
+
     it('does not load answer keys when nothing is answered yet', async () => {
       await service.getAllAssignQuizzes('ch-1', 'user', 'user-1');
       expect(prisma.quiz.findMany).not.toHaveBeenCalled();
@@ -1114,6 +1246,31 @@ describe('QuizService — feedback', () => {
       );
       expect(result.data[0].feedback).toBeUndefined();
       expect(prisma.quiz.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('retakeChapterQuiz', () => {
+    beforeEach(() => {
+      prisma.quizAnswer.deleteMany = jest.fn().mockResolvedValue({ count: 2 });
+    });
+
+    it('starts a fresh attempt when the quiz is not passed', async () => {
+      prisma.quizProgress.findUnique.mockResolvedValue({ isPassed: false });
+
+      await service.retakeChapterQuiz('user-1', 'ch-1');
+
+      expect(prisma.quizAnswer.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1', chapterId: 'ch-1' },
+      });
+    });
+
+    it('refuses once passed (the right answers are shown then), keeping the answers', async () => {
+      prisma.quizProgress.findUnique.mockResolvedValue({ isPassed: true });
+
+      await expect(
+        service.retakeChapterQuiz('user-1', 'ch-1'),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(prisma.quizAnswer.deleteMany).not.toHaveBeenCalled();
     });
   });
 

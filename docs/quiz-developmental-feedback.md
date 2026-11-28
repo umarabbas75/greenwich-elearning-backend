@@ -5,6 +5,40 @@ answer is right or wrong and pointed to the relevant lesson. A bare "correct /
 incorrect" or "try again" is not enough. Evidence is first needed for NEBOSH
 Element 1.
 
+## The rule: never reveal the right answer before a pass
+
+Learners can retake a chapter quiz, and a retake is pointless if the first attempt
+gave the answers away. So, until the learner passes:
+
+- The learner is told about **what they picked**: each pick marked right or wrong,
+  and why. Nothing is said about options they did not pick, not even how many right
+  ones they missed. (A count told a learner who picked only wrong options that every
+  option left was right.) When every pick is right but the answer is incomplete, the
+  page says "You missed at least one right option", which they can tell anyway.
+- Admin feedback must not name the right answer in anything a learner sees after a
+  wrong or partly right answer: the `incorrect` text, a wrong option's text, and on a
+  multi-select question a right option's text (shown with partly right answers too)
+  must not name the *other* right options. The admin form says so and warns, without
+  blocking the save, when a text uses a right answer's exact words (or, for matching,
+  both sides of a pair; for ordering, two or more items). It cannot catch paraphrases.
+- ORDERING items and MATCHING's right-hand side are sent **scrambled** (fixed per
+  question, so they do not reshuffle on reload; with 3+ items never in the right
+  order). Before this, ordering items arrived in the right order, because the form
+  saves them in that order. This is in `stripCorrectAnswerFields`, so final
+  assessments get it too.
+- True/False is the exception: "wrong" there always means the other one.
+
+Once the learner has **passed** (the pass is kept for good) and every question is
+answered, `getAllAssignQuizzes` adds `rightAnswer` to each row and the results
+summary shows the right answer for each question they missed. A passed quiz cannot be
+retaken (`retakeChapterQuiz` refuses; the results page only offered a retake before a
+pass anyway), so revealing the answers cannot help a later attempt.
+
+Known gaps, visible only with browser dev tools: MATCHING's served right-hand items
+keep the pair ids, so the ids link each left item to its match; and the per-question
+partial score (`systemScore`) can be worked back to how many options are right.
+Closing the first means mapping ids on submit, for quizzes and final assessments.
+
 ## Data
 
 `quizzes.feedback JSONB NULL` (migration `20261124120000_quiz_feedback`, additive).
@@ -22,7 +56,8 @@ Everything in it is optional.
   // Whole question: shown with every right / every wrong (or partly right)
   // answer, after the picked options' feedback. The only feedback of
   // ORDERING and MATCHING. The admin form offers "incorrect" for every type
-  // and "correct" only for ORDERING / MATCHING.
+  // and "correct" only for ORDERING / MATCHING. "incorrect" must not name
+  // the right answer (see the rule above).
   "correct":   { "text": "…", "review": { "<courseId>": "<sectionId>" } },
   "incorrect": { "text": "…", "review": { "<courseId>": "<sectionId>" } }
 }
@@ -72,14 +107,12 @@ all, the column is cleared.
     "selected": ["a) Avoid prosecution"],          // options picked ([] for ordering/matching)
     "answerItems": [                                // the learner's answer, item by item
       { "label": "a) Avoid prosecution", "isCorrect": false }
-    ],
-    "missed": 0                                     // multi-select: right options not picked
+    ]
   }
   ```
   - There is one block for each picked option that has feedback, right or wrong.
   - Then the whole-question block for the outcome (`correct` or `incorrect`), if one is
-    written. For a wrong answer it covers what option feedback cannot, such as a right
-    option the learner missed.
+    written: for a wrong answer, the key point and a lesson to review.
   - `answerItems` marks the learner's **own** answer, never the right one:
     - choice types: each option they picked;
     - ORDERING: their order (`"1. …"`), each position marked right or wrong;
@@ -87,9 +120,8 @@ all, the column is cleared.
 
     The card lists them when there is more than one item. The results summary always
     lists them.
-  - `missed` (multi-select only) is how many right options the learner did not pick. It
-    gives the number, never which ones, so a partial answer like "Fuel ✓ Heat ✓" is
-    not mistaken for a full one.
+  - There is no count of right options missed (an earlier `missed` field was removed:
+    see the rule above).
   - Option keys match exactly; only a fill-in word ignores case.
   - For a one-answer question, the block's `isCorrect` follows the stored grade.
   - If the answer key was edited after the learner answered (their answer would be
@@ -100,8 +132,11 @@ all, the column is cleared.
 - `GET /quizzes/getAllAssignQuizzes/:chapterId` (learner): each **answered** row
   carries `feedback` (same shape) and `systemScore`, the partial credit in [0, 1]
   (null for legacy), so the summary can show "Partly correct" and score the attempt
-  the way the server does. Unanswered rows carry `feedback: null`. The
-  feedback explains the answer, so it is never sent before the question is answered.
+  the way the server does. Unanswered rows carry `feedback: null`: feedback is about
+  the learner's answer, so it is never sent before the question is answered. After a
+  pass (and with every question answered) each row also carries `rightAnswer`, a list
+  of labels: the right option(s), word or True/False, the right order (`"1. …"`) or
+  the right matches (`"left → right"`).
 
 ## Behaviour change: one graded answer per question per attempt
 
@@ -111,8 +146,10 @@ It returns the stored result with `alreadyAnswered: true` instead. That also cov
 two first answers sent together (a double click, two tabs): the one that loses the
 race gets the stored result rather than a unique-constraint error. The learner page
 then shows the saved answer and tells the learner it was already answered.
-`retakeChapterQuiz` still clears the answers for a new attempt. A row written before a
-quiz was converted to a typed quiz (legacy `answer` only) still counts as unanswered.
+`retakeChapterQuiz` still clears the answers for a new attempt, but only before a pass:
+after a pass it returns 400, because the right answers are shown then. A row written
+before a quiz was converted to a typed quiz (legacy `answer` only) still counts as
+unanswered.
 
 ## Results not recorded after a retake
 
@@ -151,7 +188,8 @@ affected and nothing needed re-grading.
    resumes at the next unanswered question.
 3. "Next question" moves on. After the last answer the attempt is recorded right away,
    as before, and "See results" opens the summary. The summary shows each answer with
-   its feedback.
+   its feedback. After a pass the page reloads the questions, and the summary also
+   shows the right answer for each question the learner missed.
 
 Answers are still saved one question at a time. A learner who leaves mid-quiz resumes
 at the first unanswered question. Scores and pass/fail are still graded on the server

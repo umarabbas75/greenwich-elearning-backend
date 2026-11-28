@@ -52,6 +52,8 @@ describe('QuizService — course versioning', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
+      // Not passed: no right answers are revealed.
+      quizProgress: { findUnique: jest.fn().mockResolvedValue(null) },
       // Chapter ↔ quiz placements (a quiz can be in several chapters).
       chapterQuiz: {
         findMany: jest.fn().mockResolvedValue([]),

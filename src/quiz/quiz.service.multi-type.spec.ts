@@ -46,6 +46,8 @@ describe('QuizService — multi-type questions', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
+      // Not passed: no right answers are revealed.
+      quizProgress: { findUnique: jest.fn().mockResolvedValue(null) },
       chapterQuiz: { findMany: jest.fn() },
     };
 

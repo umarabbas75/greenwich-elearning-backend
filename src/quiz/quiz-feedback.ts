@@ -11,9 +11,15 @@ import { assertNoInlineBase64 } from '../utils/reject-inline-base64';
  * learner is told WHY their answer is right or wrong and can be sent to a
  * lesson to review. This is more than a correct/incorrect flag.
  *
- * Stored on `Quiz.feedback` as {@link QuizFeedback}. It explains the answer,
- * so it is only ever sent to a learner for a question they have already
- * answered (checkQuiz, and answered rows of getAllAssignQuizzes).
+ * Stored on `Quiz.feedback` as {@link QuizFeedback}. It is only ever sent to
+ * a learner for a question they have already answered (checkQuiz, and
+ * answered rows of getAllAssignQuizzes).
+ *
+ * It NEVER reveals the right answer: learners can retake the quiz, and a
+ * retake is pointless if the first attempt gave the answers away. A learner
+ * is told about what they picked (right or wrong, and why), never about what
+ * they did not pick. The right answers ({@link answerKeyLabels}) are shown
+ * only once the learner has passed, when no retake is left.
  */
 
 /** One piece of feedback: rich text and/or a lesson to review. Both optional. */
@@ -35,7 +41,8 @@ export type QuizFeedback = {
    *  options' feedback). The only feedback of ORDERING / MATCHING. */
   correct?: FeedbackEntry;
   /** Whole question, shown with every wrong or partly right answer (after
-   *  the picked options' feedback), e.g. a right option the learner missed. */
+   *  the picked options' feedback): the key point and a lesson to review.
+   *  It must not name the right answer (the admin form warns when it does). */
   incorrect?: FeedbackEntry;
 };
 
@@ -73,15 +80,12 @@ export type LearnerQuizFeedback = {
    * (MATCHING, "left → right"). It marks THEIR answer only and never reveals
    * the right one. `isCorrect` is null when the answer key was edited after
    * they answered.
+   *
+   * Nothing is said about options they did not pick, not even how many right
+   * ones they missed: a learner who picked only wrong options would then know
+   * whether every option left is right.
    */
   answerItems: Array<{ label: string; isCorrect: boolean | null }>;
-  /**
-   * Multi-select only: how many right options the learner did NOT pick
-   * ("you missed 2"), so two right picks out of four are not mistaken for a
-   * full answer. Says how many, never which. 0 for every other type, and
-   * when the answer key was edited after they answered.
-   */
-  missed: number;
 };
 
 /** Rich text plus Tiptap's JSON doc is verbose; this is a sanity cap only. */
@@ -492,9 +496,8 @@ export function resolveLearnerFeedback(
     .filter((b): b is NonNullable<typeof b> => b !== null);
 
   // …then the whole-question feedback for the outcome, with every right or
-  // every wrong answer. For a wrong answer it covers what the options' own
-  // feedback cannot, e.g. a right option the learner missed; for ORDERING /
-  // MATCHING it is the only feedback.
+  // every wrong answer: for a wrong one, the key point and a lesson to
+  // review; for ORDERING / MATCHING it is the only feedback.
   const general = block(
     isAnswerCorrect ? feedback.correct : feedback.incorrect,
     null,
@@ -510,26 +513,12 @@ export function resolveLearnerFeedback(
         ? matchingItems(quiz.content, stored.studentAnswer)
         : allPicks.map((p) => ({ label: p.label, isCorrect: p.isCorrect }));
 
-  let missed = 0;
-  if (multiSelect && !keyChanged) {
-    const rightIds =
-      quiz.type === QuestionType.VISUAL_ACTIVITY
-        ? [...visualActivityCorrectIds(quiz.content)]
-        : (Array.isArray(asRecord(quiz.content).correctOptionIds)
-            ? (asRecord(quiz.content).correctOptionIds as unknown[])
-            : []
-          ).filter((id): id is string => typeof id === 'string');
-    const pickedKeys = new Set(picks.map((p) => p.key));
-    missed = new Set(rightIds.filter((id) => !pickedKeys.has(id))).size;
-  }
-
   return {
     explanations,
     selected: allPicks.map((p) => p.label),
     answerItems: keyChanged
       ? items.map((item) => ({ ...item, isCorrect: null }))
       : items,
-    missed,
   };
 }
 
@@ -583,6 +572,76 @@ function matchingItems(
       isCorrect: Boolean(match) && match!.rightId === pair.id,
     };
   });
+}
+
+/**
+ * The right answer, as labels a learner can read: the right option(s), the
+ * right word, True/False, the right order ("1. …") or the right matches
+ * ("left → right"). Only for a learner who has PASSED the chapter quiz (they
+ * cannot retake it), on the results summary. [] when the key is missing.
+ */
+export function answerKeyLabels(quiz: GradableQuiz): string[] {
+  if (!quiz.type) return quiz.answer ? [quiz.answer] : [];
+  const content = asRecord(quiz.content);
+  const options = (Array.isArray(content.options) ? content.options : []).map(
+    asRecord,
+  );
+  const optionTexts = (isRight: (id: unknown) => boolean) =>
+    options.filter((o) => isRight(o.id)).map((o) => String(o.text ?? ''));
+
+  switch (quiz.type) {
+    case QuestionType.SINGLE_CHOICE:
+      return optionTexts((id) => id === content.correctOptionId);
+    case QuestionType.MULTIPLE_CHOICE: {
+      const right: unknown[] = Array.isArray(content.correctOptionIds)
+        ? content.correctOptionIds
+        : [];
+      return optionTexts((id) => right.includes(id));
+    }
+    case QuestionType.VISUAL_ACTIVITY: {
+      const right = visualActivityCorrectIds(content);
+      return optionTexts((id) => typeof id === 'string' && right.has(id));
+    }
+    case QuestionType.TRUE_FALSE:
+      return typeof content.correctAnswer === 'boolean'
+        ? [content.correctAnswer ? 'True' : 'False']
+        : [];
+    case QuestionType.FILL_IN_THE_BLANK: {
+      if (typeof content.correctAnswer !== 'string') return [];
+      const right = content.correctAnswer.trim();
+      if (!right) return [];
+      // The word as the word bank spells it (graded case-insensitively).
+      const words: unknown[] = Array.isArray(content.wordBank)
+        ? content.wordBank
+        : [];
+      const asListed = words.find(
+        (w) =>
+          typeof w === 'string' &&
+          w.trim().toLowerCase() === right.toLowerCase(),
+      );
+      return [typeof asListed === 'string' ? asListed.trim() : right];
+    }
+    case QuestionType.ORDERING: {
+      const items = (Array.isArray(content.items) ? content.items : []).map(
+        asRecord,
+      );
+      const order: unknown[] = Array.isArray(content.correctOrder)
+        ? content.correctOrder
+        : [];
+      return order
+        .map((id) => items.find((item) => item.id === id))
+        .filter((item): item is Record<string, any> => Boolean(item))
+        .map((item, index) => `${index + 1}. ${String(item.text ?? '')}`);
+    }
+    case QuestionType.MATCHING:
+      return (Array.isArray(content.pairs) ? content.pairs : [])
+        .map(asRecord)
+        .map(
+          (pair) => `${String(pair.left ?? '')} → ${String(pair.right ?? '')}`,
+        );
+    default:
+      return [];
+  }
 }
 
 /** Whether the stored answer is fully right against the CURRENT answer key

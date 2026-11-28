@@ -116,14 +116,47 @@ export function calculateAutoScore(
   }
 }
 
-/** Fisher-Yates shuffle — used to randomize MATCHING's derived categories list. */
-export function shuffleArray<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
+/** FNV-1a: a 32-bit hash, to seed {@link scrambled}. */
+function hash32(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
   }
-  return a;
+  return h >>> 0;
+}
+
+/**
+ * `list` in a scrambled order that is the same on every request (seeded by
+ * the ids), so a question does not reshuffle each time the page reloads.
+ * With 3+ items it is never `answer`, the order that is the right answer:
+ * the learner must not start from it. (Two items are left to the shuffle:
+ * "never the answer" would make the other order the answer.)
+ */
+export function scrambled<T>(
+  list: T[],
+  idOf: (item: T) => string,
+  answer: string[],
+): T[] {
+  const out = [...list];
+  let seed = hash32(out.map(idOf).join('\u0000'));
+  const random = () => {
+    // mulberry32
+    seed = (seed + 0x6d2b79f5) >>> 0;
+    let t = seed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  const isAnswer =
+    out.length === answer.length &&
+    out.every((item, i) => idOf(item) === answer[i]);
+  if (out.length >= 3 && isAnswer) out.push(out.shift() as T);
+  return out;
 }
 
 /**
@@ -131,19 +164,34 @@ export function shuffleArray<T>(arr: T[]): T[] {
  * to a student — extracted from CourseAssessmentService._stripCorrectAnswers'
  * per-snapshot sanitization so it can be shared with chapter quizzes. Never
  * mutates the input.
+ *
+ * It also hides answers carried by ORDER: ORDERING items are saved in the
+ * right order (the admin types them in that order) and MATCHING's right-hand
+ * side lines up with the left, so both are sent scrambled.
  */
 export function stripCorrectAnswerFields(content: any): any {
   if (!content) return content;
   const sanitized = { ...content };
+  if (Array.isArray(sanitized.items) && sanitized.items.length > 1) {
+    const rightOrder: string[] = Array.isArray(content.correctOrder)
+      ? content.correctOrder
+      : sanitized.items.map((item: any) => item?.id);
+    sanitized.items = scrambled(
+      sanitized.items,
+      (item: any) => String(item?.id),
+      rightOrder.map(String),
+    );
+  }
   delete sanitized.correctOptionId;
   delete sanitized.correctOptionIds;
   delete sanitized.correctAnswer;
   delete sanitized.correctOrder;
   if (sanitized.pairs) {
-    const categories = shuffleArray(
+    sanitized.categories = scrambled(
       sanitized.pairs.map((p: any) => ({ id: p.id, text: p.right })),
+      (category: any) => String(category.id),
+      sanitized.pairs.map((p: any) => String(p.id)),
     );
-    sanitized.categories = categories;
     sanitized.pairs = sanitized.pairs.map((p: any) => ({
       id: p.id,
       left: p.left,

@@ -43,6 +43,7 @@ import {
   stripCorrectAnswerFields,
 } from '../utils/question-grading';
 import {
+  answerKeyLabels,
   filterReviewLinks,
   isStoredAnswerComplete,
   normalizeQuizFeedback,
@@ -530,6 +531,8 @@ export class QuizService {
       // A pinned learner's empty set is a real "no quizzes in your version" —
       // it must NOT fall through to the live quizzes below (cross-version leak).
       let resolvedFromVersion = false;
+      // The learner has passed this chapter's quiz (a pass is kept for good).
+      let hasPassed = false;
 
       if (role === 'user') {
         const uc = courseId
@@ -560,7 +563,7 @@ export class QuizService {
             }
           : undefined;
 
-        const [, versionQuizzes, answers] = await Promise.all([
+        const [, versionQuizzes, answers, progress] = await Promise.all([
           assertChapterAccessible(
             this.prisma,
             this.config,
@@ -581,8 +584,13 @@ export class QuizService {
           this.prisma.quizAnswer.findMany({
             where: { userId, chapterId },
           }),
+          this.prisma.quizProgress.findUnique({
+            where: { userId_chapterId: { userId, chapterId } },
+            select: { isPassed: true },
+          }),
         ]);
         userAnswers = answers;
+        hasPassed = progress?.isPassed === true;
         // null = unpinned (fall back to live). A non-null array (even empty) is
         // the authoritative pinned set.
         if (versionQuizzes !== null) {
@@ -628,10 +636,11 @@ export class QuizService {
       // content (they authored it). Legacy `options`/`answer` stripping is
       // untouched — this only adds the new `type`/`content` behavior.
       const isStudentRole = role !== 'admin';
-      // Feedback explains the right answer, so a learner only gets it for
-      // questions they have already answered (the quiz summary and a resumed
-      // attempt show it); unanswered questions never carry it. The answer
-      // key it is resolved against is loaded here, never sent.
+      // Feedback is about the learner's own answer, so a learner only gets it
+      // for questions they have already answered (the quiz summary and a
+      // resumed attempt show it); unanswered questions never carry it. The
+      // answer key it is resolved against is loaded here, never sent (except
+      // as `rightAnswer` after a pass, below).
       const answeredQuizIds = isStudentRole
         ? quizzes
             .filter((item) =>
@@ -660,6 +669,15 @@ export class QuizService {
         chapterId,
         courseId,
       );
+      // The right answers are never shown while a retake is possible. Once
+      // the learner has passed (no retake: retakeChapterQuiz refuses it) and
+      // every question is answered, i.e. they are on the results summary,
+      // each question carries its right answer so they see what they missed.
+      const revealAnswers =
+        isStudentRole &&
+        hasPassed &&
+        quizzes.length > 0 &&
+        answeredQuizIds.length === quizzes.length;
       const updatedUserQuizData = quizzes?.map((item) => {
         const userAnswer = userAnswers.find((ua) => ua.quizId === item.id);
         const isTyped = Boolean(item.type);
@@ -690,6 +708,9 @@ export class QuizService {
                         review.lessons,
                       )
                     : null,
+                ...(revealAnswers && answerKey
+                  ? { rightAnswer: answerKeyLabels(answerKey) }
+                  : {}),
               }
             : {}),
         };
@@ -950,13 +971,27 @@ export class QuizService {
     userEmail?: string | null,
   ): Promise<ResponseDto> {
     try {
-      await assertChapterAccessible(
-        this.prisma,
-        this.config,
-        userId,
-        chapterId,
-        userEmail,
-      );
+      const [, progress] = await Promise.all([
+        assertChapterAccessible(
+          this.prisma,
+          this.config,
+          userId,
+          chapterId,
+          userEmail,
+        ),
+        this.prisma.quizProgress.findUnique({
+          where: { userId_chapterId: { userId, chapterId } },
+          select: { isPassed: true },
+        }),
+      ]);
+      // A passed quiz shows its right answers (getAllAssignQuizzes), so it
+      // cannot be retaken: the retake would be scored with the answers known.
+      // The results page only offers a retake before a pass.
+      if (progress?.isPassed) {
+        throw new BadRequestException(
+          'You have already passed this quiz, so it cannot be retaken.',
+        );
+      }
 
       await this.prisma.quizAnswer.deleteMany({
         where: {
@@ -2001,10 +2036,10 @@ export class QuizService {
       // which field the client happened to send — see CheckQuiz in ../dto.
       const isTyped = Boolean(quiz.type);
 
-      // One graded answer per question per attempt. The learner sees feedback
-      // explaining the right answer the moment they answer, so resubmitting
-      // must not overwrite it (it would let them flip a wrong answer to right
-      // and inflate the score). A resubmission after the first answer is
+      // One graded answer per question per attempt. The learner sees which
+      // of their picks are right or wrong the moment they answer, so
+      // resubmitting must not overwrite it (it would let them flip a wrong
+      // answer to right and inflate the score). A resubmission after the first answer is
       // stored gets that stored result back.
       // retakeChapterQuiz deletes the answers to start a fresh attempt.
       if (isStoredAnswerComplete(quiz, existingQuizAnswer)) {

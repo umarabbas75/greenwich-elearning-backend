@@ -271,6 +271,79 @@ describe('question-grading', () => {
       expect(stripped.categories).toHaveLength(2);
     });
 
+    it('ORDERING: items are sent scrambled, never in the right order, the same every time', () => {
+      const items = ['a', 'b', 'c', 'd'].map((id) => ({
+        id,
+        text: id.toUpperCase(),
+      }));
+      for (const correctOrder of [
+        ['a', 'b', 'c', 'd'],
+        ['d', 'c', 'b', 'a'],
+        ['b', 'd', 'a', 'c'],
+      ]) {
+        const stripped = stripCorrectAnswerFields({ items, correctOrder });
+        const sent = stripped.items.map((item: any) => item.id);
+        expect(sent).not.toEqual(correctOrder);
+        expect([...sent].sort()).toEqual(['a', 'b', 'c', 'd']);
+        expect(stripped).not.toHaveProperty('correctOrder');
+        // Stable across requests, so it does not reshuffle on a reload.
+        expect(stripCorrectAnswerFields({ items, correctOrder }).items).toEqual(
+          stripped.items,
+        );
+      }
+      // Saved without correctOrder: the saved order is the one to avoid.
+      expect(
+        stripCorrectAnswerFields({ items }).items.map((i: any) => i.id),
+      ).not.toEqual(['a', 'b', 'c', 'd']);
+    });
+
+    it('ORDERING: never in the right order for any 3-item permutation', () => {
+      const items = ['x', 'y', 'z'].map((id) => ({ id, text: id }));
+      const perms = [
+        ['x', 'y', 'z'],
+        ['x', 'z', 'y'],
+        ['y', 'x', 'z'],
+        ['y', 'z', 'x'],
+        ['z', 'x', 'y'],
+        ['z', 'y', 'x'],
+      ];
+      for (const correctOrder of perms) {
+        const ordered = correctOrder.map((id) =>
+          items.find((i) => i.id === id),
+        );
+        expect(
+          stripCorrectAnswerFields({ items: ordered, correctOrder }).items.map(
+            (i: any) => i.id,
+          ),
+        ).not.toEqual(correctOrder);
+      }
+    });
+
+    it('MATCHING: the right-hand side never lines up with the left (3+ pairs)', () => {
+      const pairs = ['p1', 'p2', 'p3', 'p4'].map((id) => ({
+        id,
+        left: `L-${id}`,
+        right: `R-${id}`,
+      }));
+      const stripped = stripCorrectAnswerFields({ pairs });
+      expect(stripped.categories.map((c: any) => c.id)).not.toEqual([
+        'p1',
+        'p2',
+        'p3',
+        'p4',
+      ]);
+      expect(stripCorrectAnswerFields({ pairs }).categories).toEqual(
+        stripped.categories,
+      );
+    });
+
+    it('ORDERING with one item is sent as is', () => {
+      const items = [{ id: 'only', text: 'Only' }];
+      expect(
+        stripCorrectAnswerFields({ items, correctOrder: ['only'] }).items,
+      ).toEqual(items);
+    });
+
     it('passes through null/undefined content unchanged', () => {
       expect(stripCorrectAnswerFields(null)).toBeNull();
       expect(stripCorrectAnswerFields(undefined)).toBeUndefined();
