@@ -12,6 +12,7 @@ import {
   normalizeQuizFeedback,
   resolveLearnerFeedback,
   type ReviewLesson,
+  tickedEveryOption,
 } from './quiz-feedback';
 
 // Developmental feedback on chapter quiz questions: why an answer is right or
@@ -194,6 +195,7 @@ describe('quiz feedback — pure helpers', () => {
             key: 'b) Protect workers from harm',
           },
         ],
+        guessed: false,
       });
     });
 
@@ -384,8 +386,104 @@ describe('quiz feedback — pure helpers', () => {
           { label: 'CO2', isCorrect: false, key: 'CO2' },
           { label: 'Smoke', isCorrect: false, key: 'Smoke' },
         ],
+        guessed: false,
       });
       expect(JSON.stringify(result)).not.toMatch(/Fuel|Heat|Oxygen|Chain/);
+    });
+
+    describe('every option ticked (a guess)', () => {
+      const FIRE = {
+        type: QuestionType.MULTIPLE_CHOICE,
+        content: {
+          options: ['Fuel', 'Heat', 'Oxygen', 'Smoke'].map((t) => ({
+            id: t,
+            text: t,
+          })),
+          correctOptionIds: ['Fuel', 'Heat', 'Oxygen'],
+        },
+        feedback: {
+          options: {
+            Fuel: { text: rich('<p>Yes, fuel.</p>') },
+            Smoke: { text: rich('<p>No, smoke is a product.</p>') },
+          },
+          incorrect: {
+            text: rich('<p>Think about what a fire needs.</p>'),
+            review: { 'course-1': 'sec-1-1' },
+          },
+        },
+      };
+      const all = { selectedOptionIds: ['Fuel', 'Heat', 'Oxygen', 'Smoke'] };
+
+      it('marks and explains no pick, keeps the general text and lesson', () => {
+        expect(tickedEveryOption(FIRE, all)).toBe(true);
+        const result = resolveLearnerFeedback(
+          FIRE,
+          { studentAnswer: all },
+          false,
+          'course-1',
+          LESSONS,
+        );
+        expect(result.guessed).toBe(true);
+        expect(result.explanations).toEqual([
+          {
+            option: null,
+            isCorrect: null,
+            text: rich('<p>Think about what a fire needs.</p>'),
+            review: LESSON_1_1,
+          },
+        ]);
+        expect(result.answerItems.map((i) => i.isCorrect)).toEqual([
+          null,
+          null,
+          null,
+          null,
+        ]);
+        expect(JSON.stringify(result)).not.toContain('Yes, fuel');
+      });
+
+      it('is not a guess when one option is left out, or when every option is right', () => {
+        expect(
+          tickedEveryOption(FIRE, {
+            selectedOptionIds: ['Fuel', 'Heat', 'Smoke'],
+          }),
+        ).toBe(false);
+        expect(
+          tickedEveryOption(
+            {
+              ...FIRE,
+              content: {
+                ...FIRE.content,
+                correctOptionIds: ['Fuel', 'Heat', 'Oxygen', 'Smoke'],
+              },
+            },
+            all,
+          ),
+        ).toBe(false);
+      });
+
+      it('visual questions too; other types never', () => {
+        expect(
+          tickedEveryOption(
+            {
+              type: QuestionType.VISUAL_ACTIVITY,
+              content: {
+                allowMultiple: true,
+                options: [
+                  { id: 'a', text: 'A', isCorrect: true },
+                  { id: 'b', text: 'B' },
+                ],
+              },
+            },
+            { selectedOptionIds: ['a', 'b'] },
+          ),
+        ).toBe(true);
+        expect(
+          tickedEveryOption(
+            { type: QuestionType.SINGLE_CHOICE, content: FIRE.content },
+            all,
+          ),
+        ).toBe(false);
+      });
     });
 
     it('TRUE_FALSE: keyed by "true"/"false"', () => {
@@ -467,6 +565,7 @@ describe('quiz feedback — pure helpers', () => {
           { label: '2. Report it', isCorrect: false },
           { label: '3. Help the injured person', isCorrect: false },
         ],
+        guessed: false,
       });
     });
 
@@ -680,6 +779,7 @@ describe('quiz feedback — pure helpers', () => {
           options: [
             { id: 'a', text: 'Policy' },
             { id: 'b', text: 'Planning' },
+            { id: 'c', text: 'Profit' },
           ],
           correctOptionIds: ['b'],
         },
@@ -742,6 +842,7 @@ describe('quiz feedback — pure helpers', () => {
             key: 'a) Avoid prosecution',
           },
         ],
+        guessed: false,
       });
     });
   });
@@ -928,6 +1029,50 @@ describe('QuizService — feedback', () => {
           ],
         },
       });
+    });
+
+    it('every option ticked on a multi-select question scores 0, with no pick marked', async () => {
+      const quiz = {
+        id: 'quiz-1',
+        question: 'Which feed a fire?',
+        options: [],
+        answer: null,
+        type: QuestionType.MULTIPLE_CHOICE,
+        content: {
+          options: ['Fuel', 'Heat', 'Smoke'].map((t) => ({ id: t, text: t })),
+          correctOptionIds: ['Fuel', 'Heat'],
+        },
+        feedback: null,
+      };
+      const studentAnswer = { selectedOptionIds: ['Fuel', 'Heat', 'Smoke'] };
+      prisma.quiz.findUnique.mockResolvedValue(quiz);
+      prisma.quizAnswer.findFirst.mockResolvedValue(null);
+      prisma.quizAnswer.create.mockImplementation(({ data }: any) =>
+        Promise.resolve({ id: 'ans-1', ...data }),
+      );
+
+      const result: any = await service.checkQuiz('user-1', {
+        ...body,
+        studentAnswer,
+      });
+
+      // Jaccard would give 2/3; a guess gets nothing.
+      expect(prisma.quizAnswer.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          systemScore: 0,
+          isAnswerCorrect: false,
+        }),
+      });
+      expect(result.data).toMatchObject({
+        isAnswerCorrect: false,
+        systemScore: 0,
+        feedback: { guessed: true },
+      });
+      expect(
+        result.data.feedback.answerItems.every(
+          (item: any) => item.isCorrect === null,
+        ),
+      ).toBe(true);
     });
 
     it('skips the lesson lookups entirely when no lesson is linked', async () => {
@@ -1329,14 +1474,38 @@ describe('QuizService — feedback', () => {
       expect(prisma.quiz.findMany).not.toHaveBeenCalled();
     });
 
-    it('admins get no resolved learner feedback on this endpoint', async () => {
+    it('admins get no resolved learner feedback on this endpoint, only whether any is written', async () => {
+      prisma.quiz.findMany.mockResolvedValue([{ id: 'quiz-2' }]);
       const result: any = await service.getAllAssignQuizzes(
         'ch-1',
         'admin',
         'admin-1',
       );
       expect(result.data[0].feedback).toBeUndefined();
-      expect(prisma.quiz.findMany).not.toHaveBeenCalled();
+      // The one quiz lookup is "which have feedback" (ids only), never the
+      // feedback or answer keys.
+      expect(prisma.quiz.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.quiz.findMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: ['quiz-1', 'quiz-2'] },
+          feedback: { not: Prisma.DbNull },
+        },
+        select: { id: true },
+      });
+      expect(result.data.map((row: any) => row.hasFeedback)).toEqual([
+        false,
+        true,
+      ]);
+    });
+
+    it('learners never get the hasFeedback flag', async () => {
+      const result: any = await service.getAllAssignQuizzes(
+        'ch-1',
+        'user',
+        'user-1',
+      );
+      for (const row of result.data)
+        expect(row).not.toHaveProperty('hasFeedback');
     });
   });
 

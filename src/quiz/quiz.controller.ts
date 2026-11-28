@@ -52,6 +52,8 @@ export class QuizController {
     @Query('chapterId') chapterId?: string,
     // Quizzes NOT yet in this chapter — the assign picker's list.
     @Query('excludeChapterId') excludeChapterId?: string,
+    // true / false: only quizzes with / without learner feedback.
+    @Query('hasFeedback') hasFeedback?: string,
   ): Promise<ResponseDto> {
     // page/pageSize are opt-in: omitting both preserves the old "return every
     // quiz" behaviour so existing callers (e.g. AssignQuizModal, which needs
@@ -65,6 +67,12 @@ export class QuizController {
       excludeChapterId,
       assigned:
         assigned === 'true' ? true : assigned === 'false' ? false : undefined,
+      hasFeedback:
+        hasFeedback === 'true'
+          ? true
+          : hasFeedback === 'false'
+            ? false
+            : undefined,
       includeArchived: includeArchived === 'true',
     });
   }

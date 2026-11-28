@@ -27,6 +27,13 @@ gave the answers away. So, until the learner passes:
   saves them in that order. This is in `stripCorrectAnswerFields`, so final
   assessments get it too.
 - True/False is the exception: "wrong" there always means the other one.
+- **Every option ticked is a guess.** On a multi-select question (multiple choice,
+  or visual with several answers), marking each pick would hand over the whole key
+  to a learner who simply ticks everything. So when every option is ticked and the
+  options are not all right (`tickedEveryOption`), the answer scores 0, no pick is
+  marked or explained, the reply has `guessed: true`, and the page says it counts as
+  a guess. Ticking every option is graded as usual when every option is right.
+  Chapter quizzes only: final assessments grade as before.
 
 Once the learner has **passed** (the pass is kept for good) and every question is
 answered, `getAllAssignQuizzes` adds `rightAnswer` to each row and the results
@@ -96,7 +103,10 @@ all, the column is cleared.
 - `POST /quizzes` and `PUT /quizzes/:id` accept `feedback`. Sending `null` clears it;
   omitting it leaves the stored value unchanged.
 - `GET /quizzes/:id` (admin) returns the stored `feedback`. The admin list
-  `GET /quizzes` leaves it out because it can be large.
+  `GET /quizzes` leaves it out because it can be large; each row has `hasFeedback`
+  instead, and `?hasFeedback=true|false` filters by it (the quiz bank's "Learner
+  feedback" filter). The admin chapter list (`getAllAssignQuizzes`) has
+  `hasFeedback` too, so a chapter's coverage shows at a glance.
 - `GET /quizzes/review-lessons/:courseId` (admin) returns the course's live lessons
   in unit › chapter › lesson order:
   `[{ sectionId, title, chapterId, chapterTitle, moduleTitle }]`. It is used by the

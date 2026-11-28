@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
 import { CourseVersionService } from '../course-version/course-version.service';
 import { makeAbortAwareTransactionMock } from '../test-utils/prisma-transaction-mock';
 import { CourseCompletionService } from '../course-completion/course-completion.service';
@@ -40,7 +41,8 @@ describe('QuizService — course versioning', () => {
       },
       quiz: {
         findUnique: jest.fn(),
-        findMany: jest.fn(),
+        // Also answers "which have feedback" in admin lists: none by default.
+        findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         delete: jest.fn(),
@@ -232,7 +234,7 @@ describe('QuizService — course versioning', () => {
     });
 
     it('returns every quiz unpaginated when no page/limit is given', async () => {
-      prisma.quiz.findMany.mockResolvedValue([
+      prisma.quiz.findMany.mockResolvedValueOnce([
         { id: 'quiz-1', placements: [] },
       ]);
       prisma.quiz.count.mockResolvedValue(1);
@@ -243,9 +245,53 @@ describe('QuizService — course versioning', () => {
         expect.not.objectContaining({ skip: expect.anything() }),
       );
       expect(result.data).toEqual([
-        { id: 'quiz-1', chapters: [], chapterId: null, chapter: null },
+        {
+          id: 'quiz-1',
+          chapters: [],
+          chapterId: null,
+          chapter: null,
+          hasFeedback: false,
+        },
       ]);
       expect(result.total).toBe(1);
+    });
+
+    it('says which quizzes have feedback, and filters by it', async () => {
+      prisma.quiz.findMany
+        .mockResolvedValueOnce([
+          { id: 'quiz-1', placements: [] },
+          { id: 'quiz-2', placements: [] },
+        ])
+        .mockResolvedValueOnce([{ id: 'quiz-2' }]);
+      prisma.quiz.count.mockResolvedValue(2);
+
+      const result = await service.getAllQuizzes('admin', {
+        hasFeedback: true,
+      });
+
+      expect(prisma.quiz.findMany).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          where: {
+            AND: expect.arrayContaining([{ feedback: { not: Prisma.DbNull } }]),
+          },
+        }),
+      );
+      expect((result.data as any[]).map((row) => row.hasFeedback)).toEqual([
+        false,
+        true,
+      ]);
+
+      await service.getAllQuizzes('admin', { hasFeedback: false });
+      expect(prisma.quiz.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            AND: expect.arrayContaining([
+              { feedback: { equals: Prisma.DbNull } },
+            ]),
+          },
+        }),
+      );
     });
 
     it('lists every chapter a shared quiz is used in, keeping the first as the deprecated single `chapter`', async () => {

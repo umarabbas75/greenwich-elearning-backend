@@ -95,6 +95,12 @@ export type LearnerQuizFeedback = {
     isCorrect: boolean | null;
     key?: string;
   }>;
+  /**
+   * The learner ticked every option of a multi-select question whose
+   * options are not all right: a guess ({@link tickedEveryOption}). It
+   * scores 0 and none of their picks is marked or explained.
+   */
+  guessed: boolean;
 };
 
 /** Rich text plus Tiptap's JSON doc is verbose; this is a sanity cap only. */
@@ -465,7 +471,9 @@ export function resolveLearnerFeedback(
   // "Correct" next to "why this option is wrong". Then only the whole-question
   // feedback for the grade they got is shown.
   const keyChanged = gradeNow(quiz, stored) !== isAnswerCorrect;
-  const picks = keyChanged ? [] : pickedOptions(quiz, stored);
+  // Every option ticked: marking each pick would hand over the whole key.
+  const guessed = tickedEveryOption(quiz, stored.studentAnswer);
+  const picks = keyChanged || guessed ? [] : pickedOptions(quiz, stored);
   // A one-answer question's pick is right exactly when the stored grade says
   // so. Same single-answer rule as the grader: a visual question is one only
   // with exactly one right option and allowMultiple off.
@@ -514,7 +522,7 @@ export function resolveLearnerFeedback(
   );
   if (general) explanations.push(general);
 
-  const allPicks = keyChanged ? pickedOptions(quiz, stored) : picks;
+  const allPicks = keyChanged || guessed ? pickedOptions(quiz, stored) : picks;
   const items =
     quiz.type === QuestionType.ORDERING
       ? orderingItems(quiz.content, stored.studentAnswer)
@@ -529,10 +537,50 @@ export function resolveLearnerFeedback(
   return {
     explanations,
     selected: allPicks.map((p) => p.label),
-    answerItems: keyChanged
-      ? items.map((item) => ({ ...item, isCorrect: null }))
-      : items,
+    answerItems:
+      keyChanged || guessed
+        ? items.map((item) => ({ ...item, isCorrect: null }))
+        : items,
+    guessed,
   };
+}
+
+/**
+ * The learner ticked EVERY option of a multi-select question (multiple
+ * choice or visual) whose options are not all right. That is a guess, not
+ * an answer: marking each pick right or wrong would show them the whole
+ * answer key, to use on a retake. So it scores 0 and the picks are not
+ * marked (checkQuiz and {@link resolveLearnerFeedback}). If every option is
+ * right, ticking them all is the right answer and is graded as usual.
+ * Chapter quizzes only; final assessments keep their own grading.
+ */
+export function tickedEveryOption(
+  quiz: GradableQuiz,
+  studentAnswer: unknown,
+): boolean {
+  if (
+    quiz.type !== QuestionType.MULTIPLE_CHOICE &&
+    quiz.type !== QuestionType.VISUAL_ACTIVITY
+  ) {
+    return false;
+  }
+  const content = asRecord(quiz.content);
+  const optionIds = (Array.isArray(content.options) ? content.options : [])
+    .map((option) => asRecord(option).id)
+    .filter((id): id is string => typeof id === 'string');
+  if (optionIds.length < 2) return false;
+  const given = asRecord(studentAnswer).selectedOptionIds;
+  const picked = new Set(Array.isArray(given) ? given : []);
+  if (!optionIds.every((id) => picked.has(id))) return false;
+  const right: Set<unknown> =
+    quiz.type === QuestionType.VISUAL_ACTIVITY
+      ? visualActivityCorrectIds(content)
+      : new Set(
+          Array.isArray(content.correctOptionIds)
+            ? content.correctOptionIds
+            : [],
+        );
+  return !optionIds.every((id) => right.has(id));
 }
 
 /** ORDERING: the learner's order, each item marked in the right place or not. */
@@ -661,6 +709,7 @@ export function answerKeyLabels(quiz: GradableQuiz): string[] {
  *  (the same grading checkQuiz does). */
 function gradeNow(quiz: GradableQuiz, stored: StoredAnswer): boolean {
   if (!quiz.type) return Boolean(stored.answer) && stored.answer == quiz.answer;
+  if (tickedEveryOption(quiz, stored.studentAnswer)) return false;
   const max = 1;
   try {
     const score = calculateAutoScore(

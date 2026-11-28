@@ -53,6 +53,7 @@ import {
   type ReviewLesson,
   reviewLinks,
   reviewSectionIdsForCourse,
+  tickedEveryOption,
 } from './quiz-feedback';
 
 /** Every quiz question — legacy or typed — is worth 1 mark; partial credit is
@@ -255,6 +256,17 @@ export class QuizService {
     return { courseId, lessons };
   }
 
+  /** Which of these quizzes have learner feedback written (admin lists show
+   *  it without loading the feedback, which can be large). */
+  private async quizIdsWithFeedback(quizIds: string[]): Promise<Set<string>> {
+    if (quizIds.length === 0) return new Set();
+    const rows = await this.prisma.quiz.findMany({
+      where: { id: { in: quizIds }, feedback: { not: Prisma.DbNull } },
+      select: { id: true },
+    });
+    return new Set(rows.map((row) => row.id));
+  }
+
   /**
    * The quizzes (of `quizIds`) this learner can still answer in a chapter of
    * another course they are enrolled in, because they have not passed that
@@ -408,6 +420,8 @@ export class QuizService {
       excludeChapterId?: string;
       /** true = used in at least one chapter, false = in no chapter (bank only). */
       assigned?: boolean;
+      /** true = learner feedback written, false = none (admin coverage check). */
+      hasFeedback?: boolean;
       /** Archived quizzes are kept-for-version-history rows, not live content —
        *  hidden by default everywhere (paginated or not) unless explicitly
        *  requested, so a soft-deleted quiz can never be picked as an
@@ -434,6 +448,11 @@ export class QuizService {
         conditions.push({ placements: { some: VISIBLE_PLACEMENT } });
       } else if (query?.assigned === false) {
         conditions.push({ placements: { none: VISIBLE_PLACEMENT } });
+      }
+      if (query?.hasFeedback === true) {
+        conditions.push({ feedback: { not: Prisma.DbNull } });
+      } else if (query?.hasFeedback === false) {
+        conditions.push({ feedback: { equals: Prisma.DbNull } });
       }
       if (query?.courseId) {
         conditions.push({
@@ -488,10 +507,16 @@ export class QuizService {
           }),
           this.prisma.quiz.count({ where }),
         ]);
+        const withFeedback = await this.quizIdsWithFeedback(
+          rows.map((row) => row.id),
+        );
         quizzes = rows.map(({ placements, ...quiz }) => {
           const chapters = placements.map((p) => p.chapter);
           return {
             ...withoutLegacyQuizFields(quiz),
+            // Feedback itself can be large, so the list only says whether
+            // any is written.
+            hasFeedback: withFeedback.has(quiz.id),
             // Every chapter the quiz is used in.
             chapters,
             // Deprecated single-chapter fields (first chapter) for clients
@@ -733,6 +758,10 @@ export class QuizService {
             answeredQuizIds,
           )
         : new Set<string>();
+      // Admins see which questions have feedback written.
+      const withFeedback = isStudentRole
+        ? new Set<string>()
+        : await this.quizIdsWithFeedback(quizzes.map((item) => item.id));
       const updatedUserQuizData = quizzes?.map((item) => {
         const userAnswer = userAnswers.find((ua) => ua.quizId === item.id);
         const isTyped = Boolean(item.type);
@@ -751,6 +780,7 @@ export class QuizService {
           // the summary can say "Partly correct" and score like the server.
           systemScore: userAnswer?.systemScore ?? null,
           studentAnswer: userAnswer?.studentAnswer ?? null,
+          ...(isStudentRole ? {} : { hasFeedback: withFeedback.has(item.id) }),
           ...(isStudentRole
             ? {
                 feedback:
@@ -2120,7 +2150,11 @@ export class QuizService {
           body.studentAnswer,
           QUIZ_QUESTION_MAX_MARKS,
         );
-        systemScore = score ?? 0;
+        // Every option ticked on a multi-select question is a guess: it
+        // scores 0 (its picks are not marked either; see tickedEveryOption).
+        systemScore = tickedEveryOption(quiz, body.studentAnswer)
+          ? 0
+          : score ?? 0;
         isAnswerCorrect = systemScore >= QUIZ_QUESTION_MAX_MARKS;
       } else {
         if (!body.answer) {
