@@ -84,8 +84,17 @@ export type LearnerQuizFeedback = {
    * Nothing is said about options they did not pick, not even how many right
    * ones they missed: a learner who picked only wrong options would then know
    * whether every option left is right.
+   *
+   * A picked option also carries `key`, the option as their answer refers to
+   * it (option id, legacy option text, "true"/"false" or the word), so the
+   * page can mark that option on the question itself. ORDERING / MATCHING
+   * items have no key.
    */
-  answerItems: Array<{ label: string; isCorrect: boolean | null }>;
+  answerItems: Array<{
+    label: string;
+    isCorrect: boolean | null;
+    key?: string;
+  }>;
 };
 
 /** Rich text plus Tiptap's JSON doc is verbose; this is a sanity cap only. */
@@ -511,7 +520,11 @@ export function resolveLearnerFeedback(
       ? orderingItems(quiz.content, stored.studentAnswer)
       : quiz.type === QuestionType.MATCHING
         ? matchingItems(quiz.content, stored.studentAnswer)
-        : allPicks.map((p) => ({ label: p.label, isCorrect: p.isCorrect }));
+        : allPicks.map((p) => ({
+            label: p.label,
+            isCorrect: p.isCorrect,
+            key: p.key,
+          }));
 
   return {
     explanations,

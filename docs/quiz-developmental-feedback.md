@@ -112,7 +112,7 @@ all, the column is cleared.
     ],
     "selected": ["a) Avoid prosecution"],          // options picked ([] for ordering/matching)
     "answerItems": [                                // the learner's answer, item by item
-      { "label": "a) Avoid prosecution", "isCorrect": false }
+      { "label": "a) Avoid prosecution", "isCorrect": false, "key": "a) Avoid prosecution" }
     ]
   }
   ```
@@ -125,7 +125,9 @@ all, the column is cleared.
     - MATCHING: each left item with what they matched it to (`"Fire → Mask"`).
 
     The card lists them when there is more than one item. The results summary always
-    lists them.
+    lists them. A picked option also has `key` (option id, legacy option text,
+    `"true"`/`"false"` or the word), so the page marks that option red or green on the
+    question itself, as the legacy view always did. Options not picked are never marked.
   - There is no count of right options missed (an earlier `missed` field was removed:
     see the rule above).
   - Option keys match exactly; only a fill-in word ignores case.

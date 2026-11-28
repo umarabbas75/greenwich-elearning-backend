@@ -188,7 +188,11 @@ describe('quiz feedback — pure helpers', () => {
         ],
         selected: ['b) Protect workers from harm'],
         answerItems: [
-          { label: 'b) Protect workers from harm', isCorrect: true },
+          {
+            label: 'b) Protect workers from harm',
+            isCorrect: true,
+            key: 'b) Protect workers from harm',
+          },
         ],
       });
     });
@@ -216,7 +220,11 @@ describe('quiz feedback — pure helpers', () => {
         },
       ]);
       expect(result.answerItems).toEqual([
-        { label: 'a) Avoid prosecution', isCorrect: false },
+        {
+          label: 'a) Avoid prosecution',
+          isCorrect: false,
+          key: 'a) Avoid prosecution',
+        },
       ]);
     });
 
@@ -314,8 +322,8 @@ describe('quiz feedback — pure helpers', () => {
       ]);
       expect(result.selected).toEqual(['Moral', 'Cosmetic']);
       expect(result.answerItems).toEqual([
-        { label: 'Moral', isCorrect: true },
-        { label: 'Cosmetic', isCorrect: false },
+        { label: 'Moral', isCorrect: true, key: 'a' },
+        { label: 'Cosmetic', isCorrect: false, key: 'b' },
       ]);
     });
 
@@ -373,8 +381,8 @@ describe('quiz feedback — pure helpers', () => {
         explanations: [],
         selected: ['CO2', 'Smoke'],
         answerItems: [
-          { label: 'CO2', isCorrect: false },
-          { label: 'Smoke', isCorrect: false },
+          { label: 'CO2', isCorrect: false, key: 'CO2' },
+          { label: 'Smoke', isCorrect: false, key: 'Smoke' },
         ],
       });
       expect(JSON.stringify(result)).not.toMatch(/Fuel|Heat|Oxygen|Chain/);
@@ -609,8 +617,8 @@ describe('quiz feedback — pure helpers', () => {
       expect(result.selected).toEqual(['A', 'B']);
       // Not marked against a key they were not graded on.
       expect(result.answerItems).toEqual([
-        { label: 'A', isCorrect: null },
-        { label: 'B', isCorrect: null },
+        { label: 'A', isCorrect: null, key: 'a' },
+        { label: 'B', isCorrect: null, key: 'b' },
       ]);
     });
 
@@ -727,7 +735,13 @@ describe('quiz feedback — pure helpers', () => {
       ).toEqual({
         explanations: [],
         selected: ['a) Avoid prosecution'],
-        answerItems: [{ label: 'a) Avoid prosecution', isCorrect: false }],
+        answerItems: [
+          {
+            label: 'a) Avoid prosecution',
+            isCorrect: false,
+            key: 'a) Avoid prosecution',
+          },
+        ],
       });
     });
   });
