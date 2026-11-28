@@ -26,6 +26,7 @@ export type LearnerQuizFeedback = {
     answerItems: Array<{
         label: string;
         isCorrect: boolean | null;
+        key?: string;
     }>;
 };
 export declare function isRichTextEmpty(value: string | null | undefined): boolean;

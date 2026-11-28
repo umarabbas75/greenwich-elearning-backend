@@ -310,7 +310,11 @@ function resolveLearnerFeedback(quiz, stored, isAnswerCorrect, courseId, lessons
         ? orderingItems(quiz.content, stored.studentAnswer)
         : quiz.type === client_1.QuestionType.MATCHING
             ? matchingItems(quiz.content, stored.studentAnswer)
-            : allPicks.map((p) => ({ label: p.label, isCorrect: p.isCorrect }));
+            : allPicks.map((p) => ({
+                label: p.label,
+                isCorrect: p.isCorrect,
+                key: p.key,
+            }));
     return {
         explanations,
         selected: allPicks.map((p) => p.label),
