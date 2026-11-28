@@ -151,6 +151,37 @@ let QuizService = QuizService_1 = class QuizService {
         }
         return { courseId, lessons };
     }
+    async quizzesOpenInOtherCourses(userId, chapterId, courseId, quizIds) {
+        if (quizIds.length === 0)
+            return new Set();
+        const placements = await this.prisma.chapterQuiz.findMany({
+            where: {
+                quizId: { in: quizIds },
+                chapterId: { not: chapterId },
+                chapter: {
+                    module: {
+                        ...(courseId ? { courseId: { not: courseId } } : {}),
+                        course: { users: { some: { userId } } },
+                    },
+                },
+            },
+            select: { quizId: true, chapterId: true },
+        });
+        if (placements.length === 0)
+            return new Set();
+        const passed = await this.prisma.quizProgress.findMany({
+            where: {
+                userId,
+                isPassed: true,
+                chapterId: { in: [...new Set(placements.map((p) => p.chapterId))] },
+            },
+            select: { chapterId: true },
+        });
+        const passedChapters = new Set(passed.map((p) => p.chapterId));
+        return new Set(placements
+            .filter((p) => !passedChapters.has(p.chapterId))
+            .map((p) => p.quizId));
+    }
     async getReviewLessons(courseId, role) {
         if (role !== 'admin') {
             throw new common_1.ForbiddenException('Only admins can list review lessons');
@@ -440,6 +471,9 @@ let QuizService = QuizService_1 = class QuizService {
                 hasPassed &&
                 quizzes.length > 0 &&
                 answeredQuizIds.length === quizzes.length;
+            const openElsewhere = revealAnswers
+                ? await this.quizzesOpenInOtherCourses(userId, chapterId, courseId ?? null, answeredQuizIds)
+                : new Set();
             const updatedUserQuizData = quizzes?.map((item) => {
                 const userAnswer = userAnswers.find((ua) => ua.quizId === item.id);
                 const isTyped = Boolean(item.type);
@@ -460,7 +494,7 @@ let QuizService = QuizService_1 = class QuizService {
                             feedback: answerKey && userAnswer
                                 ? (0, quiz_feedback_1.resolveLearnerFeedback)(answerKey, userAnswer, userAnswer.isAnswerCorrect, review.courseId, review.lessons)
                                 : null,
-                            ...(revealAnswers && answerKey
+                            ...(revealAnswers && answerKey && !openElsewhere.has(item.id)
                                 ? { rightAnswer: (0, quiz_feedback_1.answerKeyLabels)(answerKey) }
                                 : {}),
                         }

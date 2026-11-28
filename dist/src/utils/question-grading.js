@@ -66,7 +66,7 @@ function calculateAutoScore(type, content, answer, maxMarks) {
         case client_1.QuestionType.MATCHING: {
             const pairs = content.pairs ?? [];
             const givenPairs = answer.pairs ?? [];
-            const correct = givenPairs.filter((gp) => gp.leftId === gp.rightId).length;
+            const correct = pairs.filter((pair) => givenPairs.find((gp) => gp?.leftId === pair.id)?.rightId === pair.id).length;
             return pairs.length === 0 ? 0 : (correct / pairs.length) * maxMarks;
         }
         case client_1.QuestionType.SHORT_ANSWER:

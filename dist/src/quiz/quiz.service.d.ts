@@ -13,6 +13,7 @@ export declare class QuizService {
     private autoPublishAfterQuizChange;
     private checkReviewLessons;
     private loadReviewLessons;
+    private quizzesOpenInOtherCourses;
     getReviewLessons(courseId: string, role: string): Promise<ResponseDto>;
     getQuiz(id: string, role: string): Promise<ResponseDto>;
     getAllQuizzes(role: string, query?: {
