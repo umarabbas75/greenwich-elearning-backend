@@ -61,6 +61,9 @@ export type PinnedCurriculumSection = {
   items: unknown;
   options: unknown;
   config: unknown;
+  /** Activity feedback (section-feedback.ts). Live, like the rest of the
+   *  lesson content: editing it never publishes a version. */
+  feedback?: unknown;
 };
 
 export type PinnedCurriculumQuiz = {
@@ -839,6 +842,7 @@ export async function loadPinnedCurriculum(
           items: s.items,
           options: s.options,
           config: s.config,
+          feedback: s.feedback,
         }));
 
       const quizzes: PinnedCurriculumQuiz[] = ch.quizIds

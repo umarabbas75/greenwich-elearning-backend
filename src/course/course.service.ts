@@ -60,6 +60,16 @@ import {
 import { assertNoInlineBase64 } from '../utils/reject-inline-base64';
 import { buildFlashcardsConfig, FlashcardsConfig } from '../utils/flashcards-section';
 import {
+  FEEDBACK_SECTION_TYPES,
+  filterSectionReviews,
+  normalizeSectionFeedback,
+  readSectionFeedback,
+  sectionFeedbackKeys,
+  sectionReviewIds,
+  type SectionFeedback,
+  type SectionReviewLessons,
+} from './section-feedback';
+import {
   promoteFormPhotoToUserIfMissing,
   replacePromotedFormPhoto,
 } from '../utils/promote-form-photo-to-user';
@@ -677,6 +687,117 @@ export class CourseService {
       if (!ids.has(id)) {
         throw new Error(`correctOrder references unknown id: ${id}`);
       }
+    }
+  }
+
+  /**
+   * Admin feedback input -> what to store on `sections.feedback` (see
+   * section-feedback.ts). `undefined` = not touched; `Prisma.DbNull` clears.
+   * A lesson link must be a lesson of the same course and not the activity
+   * itself; a link to a lesson that no longer exists is dropped so a stale
+   * link never blocks a save.
+   */
+  private async prepareSectionFeedback(
+    raw: unknown,
+    shape: { type?: string | null; options?: unknown; items?: unknown; config?: unknown },
+    chapterId: string,
+    selfId?: string,
+  ): Promise<Prisma.InputJsonValue | typeof Prisma.DbNull | undefined> {
+    if (raw === undefined) return undefined;
+    if (raw !== null && !FEEDBACK_SECTION_TYPES.has(String(shape.type))) {
+      return Prisma.DbNull;
+    }
+    const normalized = normalizeSectionFeedback(raw, sectionFeedbackKeys(shape));
+    if (normalized === undefined || normalized === Prisma.DbNull) {
+      return normalized;
+    }
+    const feedback = normalized as SectionFeedback;
+    const ids = sectionReviewIds(feedback);
+    if (selfId && ids.includes(selfId)) {
+      throw new BadRequestException(
+        'An activity cannot send learners back to itself. Pick the lesson that teaches it.',
+      );
+    }
+    if (ids.length === 0) return feedback as Prisma.InputJsonValue;
+    const courseId = await this.resolveCourseIdFromChapterId(chapterId);
+    const rows = await this.prisma.section.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        chapter: { select: { module: { select: { courseId: true } } } },
+      },
+    });
+    for (const row of rows) {
+      if (row.chapter?.module?.courseId !== courseId) {
+        throw new BadRequestException(
+          'A lesson to review must be a lesson of the same course.',
+        );
+      }
+    }
+    const found = new Set(rows.map((row) => row.id));
+    if (ids.every((id) => found.has(id))) {
+      return feedback as Prisma.InputJsonValue;
+    }
+    const kept = filterSectionReviews(feedback, (id) => found.has(id));
+    return Object.keys(kept).length
+      ? (kept as Prisma.InputJsonValue)
+      : Prisma.DbNull;
+  }
+
+  /**
+   * Learner payload: each activity's feedback in a clean shape plus
+   * `reviewLessons`, the lessons its links point to (by section id), with
+   * one query for the whole chapter. Lessons outside the course are left
+   * out; whether the learner's version serves a lesson is checked by the
+   * page before it offers the link (as for quiz feedback).
+   */
+  private async attachSectionFeedbackForLearner(
+    sections: Array<Record<string, any>>,
+    courseId: string,
+  ): Promise<void> {
+    const perSection = new Map<Record<string, any>, SectionFeedback>();
+    for (const section of sections) {
+      const feedback = FEEDBACK_SECTION_TYPES.has(String(section.type))
+        ? readSectionFeedback(section.feedback)
+        : {};
+      if (Object.keys(feedback).length) {
+        perSection.set(section, feedback);
+        section.feedback = feedback;
+      } else {
+        section.feedback = null;
+      }
+    }
+    const ids = [
+      ...new Set([...perSection.values()].flatMap(sectionReviewIds)),
+    ];
+    const lessons = new Map<string, SectionReviewLessons[string]>();
+    if (ids.length > 0) {
+      const rows = await this.prisma.section.findMany({
+        where: { id: { in: ids }, chapter: { module: { courseId } } },
+        select: {
+          id: true,
+          title: true,
+          chapterId: true,
+          chapter: { select: { title: true, moduleId: true } },
+        },
+      });
+      for (const row of rows) {
+        lessons.set(row.id, {
+          sectionId: row.id,
+          title: row.title,
+          chapterId: row.chapterId,
+          chapterTitle: row.chapter.title,
+          moduleId: row.chapter.moduleId,
+        });
+      }
+    }
+    for (const [section, feedback] of perSection) {
+      const map: SectionReviewLessons = {};
+      for (const id of sectionReviewIds(feedback)) {
+        const lesson = lessons.get(id);
+        if (lesson) map[id] = lesson;
+      }
+      section.reviewLessons = map;
     }
   }
 
@@ -2986,6 +3107,13 @@ export class CourseService {
         ) as unknown as Prisma.InputJsonValue;
       }
 
+      const feedback = await this.prepareSectionFeedback(
+        (body as { feedback?: unknown }).feedback,
+        data,
+        data.chapterId,
+      );
+      if (feedback !== undefined) data.feedback = feedback;
+
       const section: Section = await this.prisma.section.create({
         data,
       });
@@ -4296,6 +4424,7 @@ export class CourseService {
         if (allSections.length === 0) {
           throw new Error('No Sections found');
         }
+        await this.attachSectionFeedbackForLearner(allSections, courseId);
 
         const quizzes = this.courseVersionService.mapVersionQuizzesForLearner(
           versionChapter.quizzes,
@@ -4388,6 +4517,7 @@ export class CourseService {
       if (!(sections.length > 0)) {
         throw new Error('No Sections found');
       }
+      await this.attachSectionFeedbackForLearner(allSections, courseId);
       return {
         message: 'Successfully fetch all Sections info against chapter',
         statusCode: 200,
@@ -5114,6 +5244,36 @@ export class CourseService {
             layout,
           ) as unknown as Prisma.InputJsonValue;
         }
+      }
+
+      // Feedback is keyed by the activity's ids: check it against the shape
+      // after this update, and prune stored feedback when the shape changes.
+      const merged = {
+        type: updateData.type ?? sectionType,
+        options: updateData.options ?? isSectionExist.options,
+        items: updateData.items ?? isSectionExist.items,
+        config: updateData.config ?? isSectionExist.config,
+      };
+      if (body.feedback !== undefined) {
+        updateData.feedback = await this.prepareSectionFeedback(
+          body.feedback,
+          merged,
+          updateData.chapterId ?? isSectionExist.chapterId,
+          id,
+        );
+      } else if (
+        isSectionExist.feedback !== null &&
+        (updateData.type !== undefined ||
+          updateData.options !== undefined ||
+          updateData.items !== undefined ||
+          updateData.config !== undefined)
+      ) {
+        updateData.feedback = FEEDBACK_SECTION_TYPES.has(String(merged.type))
+          ? normalizeSectionFeedback(
+              readSectionFeedback(isSectionExist.feedback),
+              sectionFeedbackKeys(merged),
+            )
+          : Prisma.DbNull;
       }
 
       // If updateData is empty, use the original approach for backward compatibility

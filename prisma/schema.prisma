@@ -512,6 +512,9 @@ model Section {
   items   Json? // MATCH_AND_LEARN + ORDERING (orderable rows)
   options Json? // VISUAL_ACTIVITY (array of option objects)
   config  Json? // ORDERING: { correctOrder }; MATCHING: { pairs }; FLASHCARDS: { layout, cards }
+  /// Developmental feedback on an activity (see src/course/section-feedback.ts):
+  /// { items: { <option/item/pair id>: { text, review } }, correct, incorrect }.
+  feedback Json?
 
   // ORDERING — orderable items in `items` JSON; correct sequence in `config.correctOrder`
   // MATCHING — `config.pairs` as [{ id, left, right }]; optional `questionText`

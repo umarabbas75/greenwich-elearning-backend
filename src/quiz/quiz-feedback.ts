@@ -141,7 +141,12 @@ export function isRichTextEmpty(value: string | null | undefined): boolean {
   return text.length === 0;
 }
 
-function cleanText(value: unknown, field: string): string | undefined {
+/** Admin rich text -> what is stored: rejects inline images and non-text,
+ *  and drops an empty editor. Shared with lesson activity feedback. */
+export function cleanText(
+  value: unknown,
+  field: string,
+): string | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string') {
     throw new BadRequestException(`${field} must be text`);
