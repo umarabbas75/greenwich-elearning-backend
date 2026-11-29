@@ -727,14 +727,14 @@ export class CourseService {
         chapter: { select: { module: { select: { courseId: true } } } },
       },
     });
-    for (const row of rows) {
-      if (row.chapter?.module?.courseId !== courseId) {
-        throw new BadRequestException(
-          'A lesson to review must be a lesson of the same course.',
-        );
-      }
-    }
-    const found = new Set(rows.map((row) => row.id));
+    // Only lessons of this course: a link to another course (e.g. left
+    // behind when the activity was moved) is dropped like a dead one, so it
+    // never blocks a save. The admin picker only offers this course's lessons.
+    const found = new Set(
+      rows
+        .filter((row) => row.chapter?.module?.courseId === courseId)
+        .map((row) => row.id),
+    );
     if (ids.every((id) => found.has(id))) {
       return feedback as Prisma.InputJsonValue;
     }
@@ -5259,6 +5259,18 @@ export class CourseService {
           body.feedback,
           merged,
           updateData.chapterId ?? isSectionExist.chapterId,
+          id,
+        );
+      } else if (
+        isSectionExist.feedback !== null &&
+        updateData.chapterId !== undefined &&
+        updateData.chapterId !== isSectionExist.chapterId
+      ) {
+        // Moved: re-check the stored links against the new course.
+        updateData.feedback = await this.prepareSectionFeedback(
+          readSectionFeedback(isSectionExist.feedback),
+          merged,
+          updateData.chapterId,
           id,
         );
       } else if (

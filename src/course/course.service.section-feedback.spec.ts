@@ -231,19 +231,22 @@ describe('CourseService — activity feedback', () => {
       });
     });
 
-    it('rejects a lesson link to another course', async () => {
+    it('drops a lesson link to another course', async () => {
       lessonsInCourse([{ id: 'sec-other', courseId: 'course-2' }]);
-      await expect(
-        service.createSection({
-          title: 'Visual',
-          description: '',
-          chapterId: 'ch-1',
-          type: 'VISUAL_ACTIVITY',
-          options: visual.options,
-          feedback: { incorrect: { review: 'sec-other' } },
-        } as any),
-      ).rejects.toBeInstanceOf(HttpException);
-      expect(prisma.section.create).not.toHaveBeenCalled();
+      await service.createSection({
+        title: 'Visual',
+        description: '',
+        chapterId: 'ch-1',
+        type: 'VISUAL_ACTIVITY',
+        options: visual.options,
+        feedback: {
+          correct: { text: rich('<p>Yes</p>') },
+          incorrect: { review: 'sec-other' },
+        },
+      } as any);
+      expect(prisma.section.create.mock.calls[0][0].data.feedback).toEqual({
+        correct: { text: rich('<p>Yes</p>') },
+      });
     });
 
     it('drops a link to a lesson that no longer exists', async () => {
@@ -280,11 +283,13 @@ describe('CourseService — activity feedback', () => {
   describe('updateSection', () => {
     it('rejects a link back to the activity itself', async () => {
       prisma.section.findUnique.mockResolvedValue(visual);
-      await expect(
-        service.updateSection('sec-act', {
-          feedback: { incorrect: { review: 'sec-act' } },
-        }),
-      ).rejects.toBeInstanceOf(HttpException);
+      const call = service.updateSection('sec-act', {
+        feedback: { incorrect: { review: 'sec-act' } },
+      });
+      await expect(call).rejects.toBeInstanceOf(HttpException);
+      await expect(call).rejects.toMatchObject({
+        response: { error: expect.stringContaining('back to itself') },
+      });
       expect(prisma.section.update).not.toHaveBeenCalled();
     });
 
@@ -316,6 +321,24 @@ describe('CourseService — activity feedback', () => {
       });
       expect(prisma.section.update.mock.calls[0][0].data.feedback).toEqual({
         items: { o1: { text: 'Keep' } },
+      });
+    });
+
+    it('re-checks stored links when the activity moves course', async () => {
+      prisma.section.findUnique.mockResolvedValue({
+        ...visual,
+        feedback: {
+          correct: { text: 'Keep', review: 'sec-old-course' },
+        },
+      });
+      prisma.chapter.findUnique.mockResolvedValue({
+        id: 'ch-new',
+        module: { courseId: 'course-2' },
+      });
+      lessonsInCourse([{ id: 'sec-old-course', courseId: 'course-1' }]);
+      await service.updateSection('sec-act', { chapterId: 'ch-new' });
+      expect(prisma.section.update.mock.calls[0][0].data.feedback).toEqual({
+        correct: { text: 'Keep' },
       });
     });
 
