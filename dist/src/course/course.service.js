@@ -388,12 +388,9 @@ let CourseService = CourseService_1 = class CourseService {
                 chapter: { select: { module: { select: { courseId: true } } } },
             },
         });
-        for (const row of rows) {
-            if (row.chapter?.module?.courseId !== courseId) {
-                throw new common_1.BadRequestException('A lesson to review must be a lesson of the same course.');
-            }
-        }
-        const found = new Set(rows.map((row) => row.id));
+        const found = new Set(rows
+            .filter((row) => row.chapter?.module?.courseId === courseId)
+            .map((row) => row.id));
         if (ids.every((id) => found.has(id))) {
             return feedback;
         }
@@ -3696,6 +3693,11 @@ let CourseService = CourseService_1 = class CourseService {
             };
             if (body.feedback !== undefined) {
                 updateData.feedback = await this.prepareSectionFeedback(body.feedback, merged, updateData.chapterId ?? isSectionExist.chapterId, id);
+            }
+            else if (isSectionExist.feedback !== null &&
+                updateData.chapterId !== undefined &&
+                updateData.chapterId !== isSectionExist.chapterId) {
+                updateData.feedback = await this.prepareSectionFeedback((0, section_feedback_1.readSectionFeedback)(isSectionExist.feedback), merged, updateData.chapterId, id);
             }
             else if (isSectionExist.feedback !== null &&
                 (updateData.type !== undefined ||
