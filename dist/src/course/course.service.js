@@ -399,7 +399,7 @@ let CourseService = CourseService_1 = class CourseService {
             ? kept
             : client_1.Prisma.DbNull;
     }
-    async attachSectionFeedbackForLearner(sections, courseId) {
+    async attachSectionFeedbackForLearner(sections, courseId, pinnedTree) {
         const perSection = new Map();
         for (const section of sections) {
             const feedback = section_feedback_1.FEEDBACK_SECTION_TYPES.has(String(section.type))
@@ -417,9 +417,32 @@ let CourseService = CourseService_1 = class CourseService {
             ...new Set([...perSection.values()].flatMap(section_feedback_1.sectionReviewIds)),
         ];
         const lessons = new Map();
-        if (ids.length > 0) {
+        if (ids.length > 0 && pinnedTree) {
+            const wanted = new Set(ids);
+            for (const mod of pinnedTree.modules) {
+                for (const ch of mod.chapters) {
+                    for (const sec of ch.sections) {
+                        if (!wanted.has(sec.id))
+                            continue;
+                        lessons.set(sec.id, {
+                            sectionId: sec.id,
+                            title: sec.title,
+                            chapterId: ch.sourceChapterId,
+                            chapterTitle: ch.title,
+                            moduleId: mod.sourceModuleId,
+                        });
+                    }
+                }
+            }
+        }
+        else if (ids.length > 0) {
             const rows = await this.prisma.section.findMany({
-                where: { id: { in: ids }, chapter: { module: { courseId } } },
+                where: {
+                    id: { in: ids },
+                    isArchived: false,
+                    isActive: true,
+                    chapter: { module: { courseId } },
+                },
                 select: {
                     id: true,
                     title: true,
@@ -3084,7 +3107,7 @@ let CourseService = CourseService_1 = class CourseService {
                 if (allSections.length === 0) {
                     throw new Error('No Sections found');
                 }
-                await this.attachSectionFeedbackForLearner(allSections, courseId);
+                await this.attachSectionFeedbackForLearner(allSections, courseId, curriculum.tree);
                 const quizzes = this.courseVersionService.mapVersionQuizzesForLearner(versionChapter.quizzes, false);
                 return {
                     message: 'Successfully fetch all Sections info against chapter',
