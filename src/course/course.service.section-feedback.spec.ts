@@ -408,6 +408,8 @@ describe('CourseService — activity feedback', () => {
       const lessonQuery = prisma.section.findMany.mock.calls[1][0];
       expect(lessonQuery.where).toEqual({
         id: { in: ['sec-read', 'sec-gone'] },
+        isArchived: false,
+        isActive: true,
         chapter: { module: { courseId: 'course-1' } },
       });
     });
@@ -433,6 +435,52 @@ describe('CourseService — activity feedback', () => {
       expect(result.data[0].feedback).toEqual({ correct: { text: 'Yes' } });
       expect(result.data[0].reviewLessons).toEqual({});
       // No links, so no lesson query.
+      expect(prisma.section.findMany).not.toHaveBeenCalled();
+    });
+
+    it('places a pinned learner\'s review lesson where THEIR version has it', async () => {
+      courseVersionService.resolveCurriculumTree.mockResolvedValue({
+        mode: 'versioned',
+        versionNumber: 3,
+        tree: {
+          modules: [
+            {
+              sourceModuleId: 'mod-old',
+              chapters: [
+                {
+                  sourceChapterId: 'ch-old',
+                  title: 'Old chapter',
+                  sections: [{ id: 'sec-read', title: 'Reading (v3)' }],
+                },
+              ],
+            },
+          ],
+        },
+      });
+      courseVersionService.findVersionChapterBySourceId.mockReturnValue({
+        module: { sourceModuleId: 'mod-1' },
+        chapter: { title: 'C', description: '', pdfFile: null, quizzes: [] },
+      });
+      courseVersionService.mapVersionSectionsForLearner.mockReturnValue([
+        {
+          ...visual,
+          feedback: {
+            correct: { review: 'sec-read' },
+            incorrect: { review: 'sec-not-in-v3' },
+          },
+        },
+      ]);
+      const result = await service.getAllUserSections('ch-1', 'user-1', 'course-1');
+      expect(result.data[0].reviewLessons).toEqual({
+        'sec-read': {
+          sectionId: 'sec-read',
+          title: 'Reading (v3)',
+          chapterId: 'ch-old',
+          chapterTitle: 'Old chapter',
+          moduleId: 'mod-old',
+        },
+      });
+      // Resolved from the version tree, not the live tables.
       expect(prisma.section.findMany).not.toHaveBeenCalled();
     });
   });

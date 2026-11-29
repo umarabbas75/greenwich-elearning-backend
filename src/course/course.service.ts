@@ -104,6 +104,7 @@ import { CourseVersionService } from '../course-version/course-version.service';
 import {
   parseManifest,
   isIdReferencedInManifest,
+  type PinnedCurriculumTree,
 } from '../course-version/course-version.manifest';
 import {
   exposeQuizCount,
@@ -747,13 +748,16 @@ export class CourseService {
   /**
    * Learner payload: each activity's feedback in a clean shape plus
    * `reviewLessons`, the lessons its links point to (by section id), with
-   * one query for the whole chapter. Lessons outside the course are left
-   * out; whether the learner's version serves a lesson is checked by the
-   * page before it offers the link (as for quiz feedback).
+   * one query for the whole chapter. A version-pinned learner's links are
+   * resolved in THEIR version's tree (`pinnedTree`): where the lesson sits
+   * there, and nothing for a lesson their version lacks. A live learner gets
+   * only the course's live, active lessons. The page still checks a lesson
+   * is served before it offers the link (as for quiz feedback).
    */
   private async attachSectionFeedbackForLearner(
     sections: Array<Record<string, any>>,
     courseId: string,
+    pinnedTree?: PinnedCurriculumTree,
   ): Promise<void> {
     const perSection = new Map<Record<string, any>, SectionFeedback>();
     for (const section of sections) {
@@ -771,9 +775,30 @@ export class CourseService {
       ...new Set([...perSection.values()].flatMap(sectionReviewIds)),
     ];
     const lessons = new Map<string, SectionReviewLessons[string]>();
-    if (ids.length > 0) {
+    if (ids.length > 0 && pinnedTree) {
+      const wanted = new Set(ids);
+      for (const mod of pinnedTree.modules) {
+        for (const ch of mod.chapters) {
+          for (const sec of ch.sections) {
+            if (!wanted.has(sec.id)) continue;
+            lessons.set(sec.id, {
+              sectionId: sec.id,
+              title: sec.title,
+              chapterId: ch.sourceChapterId,
+              chapterTitle: ch.title,
+              moduleId: mod.sourceModuleId,
+            });
+          }
+        }
+      }
+    } else if (ids.length > 0) {
       const rows = await this.prisma.section.findMany({
-        where: { id: { in: ids }, chapter: { module: { courseId } } },
+        where: {
+          id: { in: ids },
+          isArchived: false,
+          isActive: true,
+          chapter: { module: { courseId } },
+        },
         select: {
           id: true,
           title: true,
@@ -4424,7 +4449,11 @@ export class CourseService {
         if (allSections.length === 0) {
           throw new Error('No Sections found');
         }
-        await this.attachSectionFeedbackForLearner(allSections, courseId);
+        await this.attachSectionFeedbackForLearner(
+          allSections,
+          courseId,
+          curriculum.tree,
+        );
 
         const quizzes = this.courseVersionService.mapVersionQuizzesForLearner(
           versionChapter.quizzes,
