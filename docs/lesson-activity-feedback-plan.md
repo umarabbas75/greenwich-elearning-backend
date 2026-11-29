@@ -1,7 +1,8 @@
 # Lesson activities — developmental feedback (build plan)
 
-**Status:** phases 0 and 1 built on 29 Nov 2026 (Match & Learn and Visual
-activity; see "Built" below). Phases 2–4 not started. Plan written 28 Nov 2026. Built on the research in
+**Status:** phases 0, 1 and 2 built on 29 Nov 2026 (Match & Learn, Visual
+activity, Ordering; see "Built" below). The duplicate-id lessons still need
+re-saving (§1a). Phases 3–4 not started. Plan written 28 Nov 2026. Built on the research in
 [lesson-activity-feedback-research.md](lesson-activity-feedback-research.md). The
 decisions in section 1 are defaults I picked; confirm or change them before
 building. The chapter quiz version is in
@@ -30,6 +31,12 @@ again", and no more dead ends.
   footer says "Placed X/N". Both offer "Try again" (keeps right answers) and,
   after 2 wrong checks, "Show answer", which fills the answer in so Submit works.
   Review links open in the quiz's `ReviewLessonSheet` beside the activity.
+- **Phase 2, Ordering:** a wrong check marks each step's place and explains the
+  steps in the right place only; Show answer puts them in order. Checking the
+  same order twice isn't a new try. Admin: optional note per step plus
+  right/wrong text, after the step editor.
+- Review links resolve in a pinned learner's own version tree; live learners get
+  only live, active lessons.
 - Not done: the "ticked every option" guard turned out to be unneeded, as the
   visual activity only lets the learner pick as many options as are right.
 
