@@ -27,6 +27,7 @@ const assert_imported_course_tree_locked_1 = require("../utils/assert-imported-c
 const course_report_1 = require("../utils/course-report");
 const reject_inline_base64_1 = require("../utils/reject-inline-base64");
 const flashcards_section_1 = require("../utils/flashcards-section");
+const section_feedback_1 = require("./section-feedback");
 const promote_form_photo_to_user_1 = require("../utils/promote-form-photo-to-user");
 const promote_form_address_to_user_1 = require("../utils/promote-form-address-to-user");
 const course_form_applicability_1 = require("../utils/course-form-applicability");
@@ -360,6 +361,93 @@ let CourseService = CourseService_1 = class CourseService {
             if (!ids.has(id)) {
                 throw new Error(`correctOrder references unknown id: ${id}`);
             }
+        }
+    }
+    async prepareSectionFeedback(raw, shape, chapterId, selfId) {
+        if (raw === undefined)
+            return undefined;
+        if (raw !== null && !section_feedback_1.FEEDBACK_SECTION_TYPES.has(String(shape.type))) {
+            return client_1.Prisma.DbNull;
+        }
+        const normalized = (0, section_feedback_1.normalizeSectionFeedback)(raw, (0, section_feedback_1.sectionFeedbackKeys)(shape));
+        if (normalized === undefined || normalized === client_1.Prisma.DbNull) {
+            return normalized;
+        }
+        const feedback = normalized;
+        const ids = (0, section_feedback_1.sectionReviewIds)(feedback);
+        if (selfId && ids.includes(selfId)) {
+            throw new common_1.BadRequestException('An activity cannot send learners back to itself. Pick the lesson that teaches it.');
+        }
+        if (ids.length === 0)
+            return feedback;
+        const courseId = await this.resolveCourseIdFromChapterId(chapterId);
+        const rows = await this.prisma.section.findMany({
+            where: { id: { in: ids } },
+            select: {
+                id: true,
+                chapter: { select: { module: { select: { courseId: true } } } },
+            },
+        });
+        for (const row of rows) {
+            if (row.chapter?.module?.courseId !== courseId) {
+                throw new common_1.BadRequestException('A lesson to review must be a lesson of the same course.');
+            }
+        }
+        const found = new Set(rows.map((row) => row.id));
+        if (ids.every((id) => found.has(id))) {
+            return feedback;
+        }
+        const kept = (0, section_feedback_1.filterSectionReviews)(feedback, (id) => found.has(id));
+        return Object.keys(kept).length
+            ? kept
+            : client_1.Prisma.DbNull;
+    }
+    async attachSectionFeedbackForLearner(sections, courseId) {
+        const perSection = new Map();
+        for (const section of sections) {
+            const feedback = section_feedback_1.FEEDBACK_SECTION_TYPES.has(String(section.type))
+                ? (0, section_feedback_1.readSectionFeedback)(section.feedback)
+                : {};
+            if (Object.keys(feedback).length) {
+                perSection.set(section, feedback);
+                section.feedback = feedback;
+            }
+            else {
+                section.feedback = null;
+            }
+        }
+        const ids = [
+            ...new Set([...perSection.values()].flatMap(section_feedback_1.sectionReviewIds)),
+        ];
+        const lessons = new Map();
+        if (ids.length > 0) {
+            const rows = await this.prisma.section.findMany({
+                where: { id: { in: ids }, chapter: { module: { courseId } } },
+                select: {
+                    id: true,
+                    title: true,
+                    chapterId: true,
+                    chapter: { select: { title: true, moduleId: true } },
+                },
+            });
+            for (const row of rows) {
+                lessons.set(row.id, {
+                    sectionId: row.id,
+                    title: row.title,
+                    chapterId: row.chapterId,
+                    chapterTitle: row.chapter.title,
+                    moduleId: row.chapter.moduleId,
+                });
+            }
+        }
+        for (const [section, feedback] of perSection) {
+            const map = {};
+            for (const id of (0, section_feedback_1.sectionReviewIds)(feedback)) {
+                const lesson = lessons.get(id);
+                if (lesson)
+                    map[id] = lesson;
+            }
+            section.reviewLessons = map;
         }
     }
     sanitizeLessonSectionForStudent(section) {
@@ -2037,6 +2125,9 @@ let CourseService = CourseService_1 = class CourseService {
                 data.type = dto_1.SectionType.FLASHCARDS;
                 data.config = (0, flashcards_section_1.buildFlashcardsConfig)(fc.cards, fc.layout);
             }
+            const feedback = await this.prepareSectionFeedback(body.feedback, data, data.chapterId);
+            if (feedback !== undefined)
+                data.feedback = feedback;
             const section = await this.prisma.section.create({
                 data,
             });
@@ -2996,6 +3087,7 @@ let CourseService = CourseService_1 = class CourseService {
                 if (allSections.length === 0) {
                     throw new Error('No Sections found');
                 }
+                await this.attachSectionFeedbackForLearner(allSections, courseId);
                 const quizzes = this.courseVersionService.mapVersionQuizzesForLearner(versionChapter.quizzes, false);
                 return {
                     message: 'Successfully fetch all Sections info against chapter',
@@ -3065,6 +3157,7 @@ let CourseService = CourseService_1 = class CourseService {
             if (!(sections.length > 0)) {
                 throw new Error('No Sections found');
             }
+            await this.attachSectionFeedbackForLearner(allSections, courseId);
             return {
                 message: 'Successfully fetch all Sections info against chapter',
                 statusCode: 200,
@@ -3594,6 +3687,24 @@ let CourseService = CourseService_1 = class CourseService {
                     const layout = fc.layout ?? existingCfg?.layout ?? 'grid';
                     updateData.config = (0, flashcards_section_1.buildFlashcardsConfig)(cards, layout);
                 }
+            }
+            const merged = {
+                type: updateData.type ?? sectionType,
+                options: updateData.options ?? isSectionExist.options,
+                items: updateData.items ?? isSectionExist.items,
+                config: updateData.config ?? isSectionExist.config,
+            };
+            if (body.feedback !== undefined) {
+                updateData.feedback = await this.prepareSectionFeedback(body.feedback, merged, updateData.chapterId ?? isSectionExist.chapterId, id);
+            }
+            else if (isSectionExist.feedback !== null &&
+                (updateData.type !== undefined ||
+                    updateData.options !== undefined ||
+                    updateData.items !== undefined ||
+                    updateData.config !== undefined)) {
+                updateData.feedback = section_feedback_1.FEEDBACK_SECTION_TYPES.has(String(merged.type))
+                    ? (0, section_feedback_1.normalizeSectionFeedback)((0, section_feedback_1.readSectionFeedback)(isSectionExist.feedback), (0, section_feedback_1.sectionFeedbackKeys)(merged))
+                    : client_1.Prisma.DbNull;
             }
             if (Object.keys(updateData).length === 0) {
                 for (const [key, value] of Object.entries(body)) {

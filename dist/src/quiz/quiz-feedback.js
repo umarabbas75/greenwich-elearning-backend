@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isStoredAnswerComplete = exports.answerKeyLabels = exports.tickedEveryOption = exports.resolveLearnerFeedback = exports.reviewSectionIdsForCourse = exports.readQuizFeedback = exports.filterReviewLinks = exports.reviewLinks = exports.normalizeQuizFeedback = exports.isRichTextEmpty = void 0;
+exports.isStoredAnswerComplete = exports.answerKeyLabels = exports.tickedEveryOption = exports.resolveLearnerFeedback = exports.reviewSectionIdsForCourse = exports.readQuizFeedback = exports.filterReviewLinks = exports.reviewLinks = exports.normalizeQuizFeedback = exports.cleanText = exports.isRichTextEmpty = void 0;
 const common_1 = require("@nestjs/common");
 const client_1 = require("@prisma/client");
 const question_grading_1 = require("../utils/question-grading");
@@ -46,6 +46,7 @@ function cleanText(value, field) {
     (0, reject_inline_base64_1.assertNoInlineBase64)(value, field);
     return isRichTextEmpty(value) ? undefined : value.trim();
 }
+exports.cleanText = cleanText;
 function cleanReview(value, field) {
     if (value === undefined || value === null)
         return undefined;

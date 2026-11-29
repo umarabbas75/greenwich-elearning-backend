@@ -42,6 +42,8 @@ export declare class CourseService {
     private buildArchiveMessage;
     private writeArchiveAudit;
     private assertValidOrderingItems;
+    private prepareSectionFeedback;
+    private attachSectionFeedbackForLearner;
     private sanitizeLessonSectionForStudent;
     markFormComplete(userId: string, userRole: Role, courseId: string, formId: string, metadata: Record<string, unknown> | undefined, courseFormId: string, seenChangesRequestedAt?: string): Promise<any>;
     updateFormMetadata(adminId: string, adminRole: Role, learnerUserId: string, courseId: string, formId: string, courseFormId: string, metaData: Record<string, unknown>, submissionCompletedAt?: string | null): Promise<RegistrationReviewResult>;

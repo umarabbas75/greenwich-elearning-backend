@@ -446,6 +446,7 @@ async function loadPinnedCurriculum(prisma, versionId) {
                 items: s.items,
                 options: s.options,
                 config: s.config,
+                feedback: s.feedback,
             }));
             const quizzes = ch.quizIds
                 .map((qid) => quizById.get(qid))

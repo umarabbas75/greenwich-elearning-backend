@@ -47,6 +47,7 @@ export type PinnedCurriculumSection = {
     items: unknown;
     options: unknown;
     config: unknown;
+    feedback?: unknown;
 };
 export type PinnedCurriculumQuiz = {
     id: string;

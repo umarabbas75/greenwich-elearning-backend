@@ -31,6 +31,7 @@ export type LearnerQuizFeedback = {
     guessed: boolean;
 };
 export declare function isRichTextEmpty(value: string | null | undefined): boolean;
+export declare function cleanText(value: unknown, field: string): string | undefined;
 export declare function normalizeQuizFeedback(raw: unknown): QuizFeedback | typeof Prisma.DbNull | undefined;
 export declare function reviewLinks(feedback: QuizFeedback): Array<{
     courseId: string;
