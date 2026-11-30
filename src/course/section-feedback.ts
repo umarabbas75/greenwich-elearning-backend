@@ -239,21 +239,49 @@ export function embeddedMcqReviewIds(description: unknown): string[] {
   } catch {
     // plain HTML
   }
+  // Bounded work: a lesson body is admin content, but a broken or huge one
+  // must never slow down or fail the learner's whole chapter request.
+  const MAX_NODES = 100_000;
   if (doc) {
     const stack: unknown[] = [doc];
-    let guard = 0;
-    while (stack.length && guard++ < 100_000) {
+    let visited = 0;
+    while (stack.length && visited++ < MAX_NODES) {
       const node = asRecord(stack.pop());
       if (!node) continue;
       if (node.type === 'mcq') add(asRecord(node.attrs)?.review);
-      if (Array.isArray(node.content)) stack.push(...node.content);
+      if (Array.isArray(node.content)) {
+        // A loop, not push(...content): spreading a huge array overflows.
+        for (const child of node.content) stack.push(child);
+      }
     }
     return [...ids];
   }
-  for (const block of html.match(/<div\b[^>]*data-type="mcq"[^>]*>/gi) ?? []) {
-    add(/data-review="([^"]+)"/i.exec(block)?.[1]);
+  // Walk the opening <div ...> tags with indexOf, one pass over the text: a
+  // regex with [^>]* rescans to the end for every unclosed tag (quadratic).
+  const lower = html.toLowerCase();
+  let from = 0;
+  let seen = 0;
+  while (seen++ < MAX_NODES) {
+    const start = lower.indexOf('<div', from);
+    if (start < 0) break;
+    const end = lower.indexOf('>', start);
+    if (end < 0) break; // no tag closes after this point
+    const tag = html.slice(start, end + 1);
+    from = end + 1;
+    if (!/data-type="mcq"/i.test(tag)) continue;
+    add(/data-review="([^"]+)"/i.exec(tag)?.[1]);
   }
   return [...ids];
+}
+
+/** {@link embeddedMcqReviewIds}, but a body it can't read gives no links
+ *  instead of failing the learner's request. */
+export function safeEmbeddedMcqReviewIds(description: unknown): string[] {
+  try {
+    return embeddedMcqReviewIds(description);
+  } catch {
+    return [];
+  }
 }
 
 /** The lessons a learner page needs to label feedback links, by id. */

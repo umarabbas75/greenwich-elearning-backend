@@ -146,6 +146,21 @@ describe('section-feedback helpers', () => {
         embeddedMcqReviewIds('<div data-type="mcq" data-question="Q" data-review="sec-3"></div><p>x</p>'),
       ).toEqual(['sec-3']);
     });
+    it('copes with huge and malformed bodies quickly', () => {
+      const wide = {
+        type: 'doc',
+        content: [
+          ...Array.from({ length: 200_000 }, () => ({ type: 'paragraph' })),
+          { type: 'mcq', attrs: { review: 'sec-far' } },
+        ],
+      };
+      expect(() => embeddedMcqReviewIds(envelope(wide))).not.toThrow();
+      const broken = 'mcq ' + '<div data-type="x" '.repeat(20_000);
+      const started = Date.now();
+      expect(embeddedMcqReviewIds(broken)).toEqual([]);
+      expect(Date.now() - started).toBeLessThan(500);
+    });
+
     it('gives nothing for text without blocks or bad input', () => {
       expect(embeddedMcqReviewIds('<p>hello</p>')).toEqual([]);
       expect(embeddedMcqReviewIds(null)).toEqual([]);

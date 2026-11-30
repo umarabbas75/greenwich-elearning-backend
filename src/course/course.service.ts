@@ -66,7 +66,7 @@ import {
   readSectionFeedback,
   sectionFeedbackKeys,
   sectionReviewIds,
-  embeddedMcqReviewIds,
+  safeEmbeddedMcqReviewIds,
   type SectionFeedback,
   type SectionReviewLessons,
 } from './section-feedback';
@@ -772,7 +772,7 @@ export class CourseService {
       const links = [
         ...new Set([
           ...(hasFeedback ? sectionReviewIds(feedback) : []),
-          ...embeddedMcqReviewIds(section.description),
+          ...safeEmbeddedMcqReviewIds(section.description),
         ]),
       ];
       if (hasFeedback || links.length > 0) linksOf.set(section, links);
