@@ -21,4 +21,5 @@ export declare function readSectionFeedback(value: unknown): SectionFeedback;
 export declare function sectionReviewIds(feedback: SectionFeedback): string[];
 export declare function filterSectionReviews(feedback: SectionFeedback, keep: (sectionId: string) => boolean): SectionFeedback;
 export declare function embeddedMcqReviewIds(description: unknown): string[];
+export declare function safeEmbeddedMcqReviewIds(description: unknown): string[];
 export type SectionReviewLessons = Record<string, ReviewLesson>;

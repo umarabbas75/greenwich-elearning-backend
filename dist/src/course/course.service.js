@@ -410,7 +410,7 @@ let CourseService = CourseService_1 = class CourseService {
             const links = [
                 ...new Set([
                     ...(hasFeedback ? (0, section_feedback_1.sectionReviewIds)(feedback) : []),
-                    ...(0, section_feedback_1.embeddedMcqReviewIds)(section.description),
+                    ...(0, section_feedback_1.safeEmbeddedMcqReviewIds)(section.description),
                 ]),
             ];
             if (hasFeedback || links.length > 0)

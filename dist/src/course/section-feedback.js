@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.embeddedMcqReviewIds = exports.filterSectionReviews = exports.sectionReviewIds = exports.readSectionFeedback = exports.normalizeSectionFeedback = exports.sectionFeedbackKeys = exports.FEEDBACK_SECTION_TYPES = void 0;
+exports.safeEmbeddedMcqReviewIds = exports.embeddedMcqReviewIds = exports.filterSectionReviews = exports.sectionReviewIds = exports.readSectionFeedback = exports.normalizeSectionFeedback = exports.sectionFeedbackKeys = exports.FEEDBACK_SECTION_TYPES = void 0;
 const common_1 = require("@nestjs/common");
 const client_1 = require("@prisma/client");
 const quiz_feedback_1 = require("../quiz/quiz-feedback");
@@ -190,24 +190,49 @@ function embeddedMcqReviewIds(description) {
     }
     catch {
     }
+    const MAX_NODES = 100000;
     if (doc) {
         const stack = [doc];
-        let guard = 0;
-        while (stack.length && guard++ < 100000) {
+        let visited = 0;
+        while (stack.length && visited++ < MAX_NODES) {
             const node = asRecord(stack.pop());
             if (!node)
                 continue;
             if (node.type === 'mcq')
                 add(asRecord(node.attrs)?.review);
-            if (Array.isArray(node.content))
-                stack.push(...node.content);
+            if (Array.isArray(node.content)) {
+                for (const child of node.content)
+                    stack.push(child);
+            }
         }
         return [...ids];
     }
-    for (const block of html.match(/<div\b[^>]*data-type="mcq"[^>]*>/gi) ?? []) {
-        add(/data-review="([^"]+)"/i.exec(block)?.[1]);
+    const lower = html.toLowerCase();
+    let from = 0;
+    let seen = 0;
+    while (seen++ < MAX_NODES) {
+        const start = lower.indexOf('<div', from);
+        if (start < 0)
+            break;
+        const end = lower.indexOf('>', start);
+        if (end < 0)
+            break;
+        const tag = html.slice(start, end + 1);
+        from = end + 1;
+        if (!/data-type="mcq"/i.test(tag))
+            continue;
+        add(/data-review="([^"]+)"/i.exec(tag)?.[1]);
     }
     return [...ids];
 }
 exports.embeddedMcqReviewIds = embeddedMcqReviewIds;
+function safeEmbeddedMcqReviewIds(description) {
+    try {
+        return embeddedMcqReviewIds(description);
+    }
+    catch {
+        return [];
+    }
+}
+exports.safeEmbeddedMcqReviewIds = safeEmbeddedMcqReviewIds;
 //# sourceMappingURL=section-feedback.js.map
