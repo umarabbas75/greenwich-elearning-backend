@@ -1,8 +1,9 @@
 # Lesson activities — developmental feedback (build plan)
 
-**Status:** phases 0, 1 and 2 built on 29 Nov 2026 (Match & Learn, Visual
-activity, Ordering; see "Built" below). The duplicate-id lessons still need
-re-saving (§1a). Phases 3–4 not started. Plan written 28 Nov 2026. Built on the research in
+**Status:** phases 0–3 built (29–30 Nov 2026): Match & Learn, Visual
+activity, Ordering, Matching and the embedded multiple-choice block (see
+"Built" below). The duplicate-id lessons still need re-saving (§1a). Phase 4
+(server-side checks and records) not started. Plan written 28 Nov 2026. Built on the research in
 [lesson-activity-feedback-research.md](lesson-activity-feedback-research.md). The
 decisions in section 1 are defaults I picked; confirm or change them before
 building. The chapter quiz version is in
@@ -37,6 +38,18 @@ again", and no more dead ends.
   right/wrong text, after the step editor.
 - Review links resolve in a pinned learner's own version tree; live learners get
   only live, active lessons.
+- **Phase 3, Matching:** an explicit Check (footer) replaces the instant
+  red/green per row, which let learners probe one row at a time. Rows matched
+  right show their pair's why; two pairs with the same right-hand text both
+  count as right. The admin form now reloads saved pairs from `config.pairs`
+  (it opened empty before, and a save could wipe them).
+- **Phase 3, embedded multiple choice:** new node attributes `optionFeedback`
+  (plain text per option) and `review` (lesson id). A wrong pick is marked and
+  explained without showing the right option; after two different wrong picks,
+  Show answer, which also counts the block as done. The backend resolves the
+  blocks' lesson links for learners (`embeddedMcqReviewIds`, bounded and
+  never failing the request). A lesson opened in the review side panel reports
+  no progress, so its questions can't tick off the page's.
 - Not done: the "ticked every option" guard turned out to be unneeded, as the
   visual activity only lets the learner pick as many options as are right.
 
