@@ -211,5 +211,50 @@ export function filterSectionReviews(
   return out;
 }
 
+/**
+ * Lesson links of the multiple-choice blocks embedded in a text lesson
+ * (Tiptap `mcq` nodes, attribute `review`). The lesson body is the editor's
+ * JSON envelope `{ doc, html }`; older bodies are plain HTML, where the
+ * block carries `data-review`. Unreadable input gives no links.
+ */
+export function embeddedMcqReviewIds(description: unknown): string[] {
+  if (typeof description !== 'string' || !description.includes('mcq')) {
+    return [];
+  }
+  const ids = new Set<string>();
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && value && value.length <= MAX_KEY) {
+      ids.add(value);
+    }
+  };
+  let doc: unknown = null;
+  let html = description;
+  try {
+    const parsed = JSON.parse(description);
+    if (parsed && typeof parsed === 'object') {
+      doc = (parsed as Record<string, unknown>).doc ?? null;
+      const envelopeHtml = (parsed as Record<string, unknown>).html;
+      html = typeof envelopeHtml === 'string' ? envelopeHtml : '';
+    }
+  } catch {
+    // plain HTML
+  }
+  if (doc) {
+    const stack: unknown[] = [doc];
+    let guard = 0;
+    while (stack.length && guard++ < 100_000) {
+      const node = asRecord(stack.pop());
+      if (!node) continue;
+      if (node.type === 'mcq') add(asRecord(node.attrs)?.review);
+      if (Array.isArray(node.content)) stack.push(...node.content);
+    }
+    return [...ids];
+  }
+  for (const block of html.match(/<div\b[^>]*data-type="mcq"[^>]*>/gi) ?? []) {
+    add(/data-review="([^"]+)"/i.exec(block)?.[1]);
+  }
+  return [...ids];
+}
+
 /** The lessons a learner page needs to label feedback links, by id. */
 export type SectionReviewLessons = Record<string, ReviewLesson>;

@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ScormCloudClient } from '../scorm-cloud/scorm-cloud.client';
 import { CourseService } from './course.service';
 import {
+  embeddedMcqReviewIds,
   filterSectionReviews,
   normalizeSectionFeedback,
   readSectionFeedback,
@@ -122,6 +123,34 @@ describe('section-feedback helpers', () => {
         correct: { review: 'sec-1' },
       }),
     ).toEqual({ items: { a: { text: 'T' } }, correct: { review: 'sec-1' } });
+  });
+
+  describe('embeddedMcqReviewIds', () => {
+    const envelope = (doc: unknown, html = '') => JSON.stringify({ doc, html });
+    it('reads the review attribute of every mcq node in the editor doc', () => {
+      const doc = {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'mcq talk' }] },
+          { type: 'mcq', attrs: { question: 'Q', review: 'sec-1' } },
+          {
+            type: 'tabs',
+            content: [{ type: 'mcq', attrs: { review: 'sec-2' } }, { type: 'mcq', attrs: {} }],
+          },
+        ],
+      };
+      expect(embeddedMcqReviewIds(envelope(doc)).sort()).toEqual(['sec-1', 'sec-2']);
+    });
+    it('falls back to data-review in plain HTML', () => {
+      expect(
+        embeddedMcqReviewIds('<div data-type="mcq" data-question="Q" data-review="sec-3"></div><p>x</p>'),
+      ).toEqual(['sec-3']);
+    });
+    it('gives nothing for text without blocks or bad input', () => {
+      expect(embeddedMcqReviewIds('<p>hello</p>')).toEqual([]);
+      expect(embeddedMcqReviewIds(null)).toEqual([]);
+      expect(embeddedMcqReviewIds('{"mcq": broken')).toEqual([]);
+    });
   });
 
   it('sectionReviewIds and filterSectionReviews', () => {
@@ -411,6 +440,41 @@ describe('CourseService — activity feedback', () => {
         isArchived: false,
         isActive: true,
         chapter: { module: { courseId: 'course-1' } },
+      });
+    });
+
+    it('labels the lesson links of multiple-choice blocks in a text lesson', async () => {
+      prisma.section.findMany
+        .mockResolvedValueOnce([
+          {
+            id: 'sec-text',
+            type: 'DEFAULT',
+            orderIndex: 1,
+            description: JSON.stringify({
+              doc: { type: 'doc', content: [{ type: 'mcq', attrs: { review: 'sec-read' } }] },
+              html: '',
+            }),
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: 'sec-read',
+            title: 'Reading',
+            chapterId: 'ch-0',
+            chapterTitle: undefined,
+            chapter: { title: 'Intro', moduleId: 'mod-1' },
+          },
+        ]);
+      const result = await service.getAllUserSections('ch-1', 'user-1', 'course-1');
+      expect(result.data[0].feedback).toBeNull();
+      expect(result.data[0].reviewLessons).toEqual({
+        'sec-read': {
+          sectionId: 'sec-read',
+          title: 'Reading',
+          chapterId: 'ch-0',
+          chapterTitle: 'Intro',
+          moduleId: 'mod-1',
+        },
       });
     });
 

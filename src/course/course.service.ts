@@ -66,6 +66,7 @@ import {
   readSectionFeedback,
   sectionFeedbackKeys,
   sectionReviewIds,
+  embeddedMcqReviewIds,
   type SectionFeedback,
   type SectionReviewLessons,
 } from './section-feedback';
@@ -759,21 +760,24 @@ export class CourseService {
     courseId: string,
     pinnedTree?: PinnedCurriculumTree,
   ): Promise<void> {
-    const perSection = new Map<Record<string, any>, SectionFeedback>();
+    // Each section's lesson links: its activity feedback, plus any
+    // multiple-choice blocks embedded in its text.
+    const linksOf = new Map<Record<string, any>, string[]>();
     for (const section of sections) {
       const feedback = FEEDBACK_SECTION_TYPES.has(String(section.type))
         ? readSectionFeedback(section.feedback)
         : {};
-      if (Object.keys(feedback).length) {
-        perSection.set(section, feedback);
-        section.feedback = feedback;
-      } else {
-        section.feedback = null;
-      }
+      const hasFeedback = Object.keys(feedback).length > 0;
+      section.feedback = hasFeedback ? feedback : null;
+      const links = [
+        ...new Set([
+          ...(hasFeedback ? sectionReviewIds(feedback) : []),
+          ...embeddedMcqReviewIds(section.description),
+        ]),
+      ];
+      if (hasFeedback || links.length > 0) linksOf.set(section, links);
     }
-    const ids = [
-      ...new Set([...perSection.values()].flatMap(sectionReviewIds)),
-    ];
+    const ids = [...new Set([...linksOf.values()].flat())];
     const lessons = new Map<string, SectionReviewLessons[string]>();
     if (ids.length > 0 && pinnedTree) {
       const wanted = new Set(ids);
@@ -816,9 +820,9 @@ export class CourseService {
         });
       }
     }
-    for (const [section, feedback] of perSection) {
+    for (const [section, links] of linksOf) {
       const map: SectionReviewLessons = {};
-      for (const id of sectionReviewIds(feedback)) {
+      for (const id of links) {
         const lesson = lessons.get(id);
         if (lesson) map[id] = lesson;
       }
