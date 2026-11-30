@@ -412,7 +412,7 @@ let CourseService = CourseService_1 = class CourseService {
                     ...(hasFeedback ? (0, section_feedback_1.sectionReviewIds)(feedback) : []),
                     ...(0, section_feedback_1.safeEmbeddedMcqReviewIds)(section.description),
                 ]),
-            ];
+            ].filter((id) => id !== section.id);
             if (hasFeedback || links.length > 0)
                 linksOf.set(section, links);
         }
