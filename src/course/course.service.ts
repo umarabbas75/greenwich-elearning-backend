@@ -774,7 +774,8 @@ export class CourseService {
           ...(hasFeedback ? sectionReviewIds(feedback) : []),
           ...safeEmbeddedMcqReviewIds(section.description),
         ]),
-      ];
+        // A lesson never sends learners back to itself.
+      ].filter((id) => id !== section.id);
       if (hasFeedback || links.length > 0) linksOf.set(section, links);
     }
     const ids = [...new Set([...linksOf.values()].flat())];

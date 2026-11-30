@@ -466,7 +466,14 @@ describe('CourseService — activity feedback', () => {
             type: 'DEFAULT',
             orderIndex: 1,
             description: JSON.stringify({
-              doc: { type: 'doc', content: [{ type: 'mcq', attrs: { review: 'sec-read' } }] },
+              doc: {
+                type: 'doc',
+                content: [
+                  { type: 'mcq', attrs: { review: 'sec-read' } },
+                  // a block linking to its own lesson: dropped
+                  { type: 'mcq', attrs: { review: 'sec-text' } },
+                ],
+              },
               html: '',
             }),
           },
@@ -481,6 +488,8 @@ describe('CourseService — activity feedback', () => {
           },
         ]);
       const result = await service.getAllUserSections('ch-1', 'user-1', 'course-1');
+      // The block linking to its own lesson is not looked up or linked.
+      expect(prisma.section.findMany.mock.calls[1][0].where.id).toEqual({ in: ['sec-read'] });
       expect(result.data[0].feedback).toBeNull();
       expect(result.data[0].reviewLessons).toEqual({
         'sec-read': {
