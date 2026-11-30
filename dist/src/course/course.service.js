@@ -400,22 +400,23 @@ let CourseService = CourseService_1 = class CourseService {
             : client_1.Prisma.DbNull;
     }
     async attachSectionFeedbackForLearner(sections, courseId, pinnedTree) {
-        const perSection = new Map();
+        const linksOf = new Map();
         for (const section of sections) {
             const feedback = section_feedback_1.FEEDBACK_SECTION_TYPES.has(String(section.type))
                 ? (0, section_feedback_1.readSectionFeedback)(section.feedback)
                 : {};
-            if (Object.keys(feedback).length) {
-                perSection.set(section, feedback);
-                section.feedback = feedback;
-            }
-            else {
-                section.feedback = null;
-            }
+            const hasFeedback = Object.keys(feedback).length > 0;
+            section.feedback = hasFeedback ? feedback : null;
+            const links = [
+                ...new Set([
+                    ...(hasFeedback ? (0, section_feedback_1.sectionReviewIds)(feedback) : []),
+                    ...(0, section_feedback_1.embeddedMcqReviewIds)(section.description),
+                ]),
+            ];
+            if (hasFeedback || links.length > 0)
+                linksOf.set(section, links);
         }
-        const ids = [
-            ...new Set([...perSection.values()].flatMap(section_feedback_1.sectionReviewIds)),
-        ];
+        const ids = [...new Set([...linksOf.values()].flat())];
         const lessons = new Map();
         if (ids.length > 0 && pinnedTree) {
             const wanted = new Set(ids);
@@ -460,9 +461,9 @@ let CourseService = CourseService_1 = class CourseService {
                 });
             }
         }
-        for (const [section, feedback] of perSection) {
+        for (const [section, links] of linksOf) {
             const map = {};
-            for (const id of (0, section_feedback_1.sectionReviewIds)(feedback)) {
+            for (const id of links) {
                 const lesson = lessons.get(id);
                 if (lesson)
                     map[id] = lesson;
