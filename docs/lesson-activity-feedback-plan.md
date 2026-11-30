@@ -115,8 +115,9 @@ reveal before a pass). Instead:
 6. **Reopening a completed activity:** answer filled in, as now, with the `correct`
    text.
 
-The wrong-check count lives in page state, so a reload resets it. That only costs
-the learner two more tries, so it's fine.
+The wrong-check count lives in page state, so it starts over whenever the learner
+leaves the lesson (the page remounts on every lesson change) or reloads. That only
+costs them two more tries, so it's fine.
 
 ## 3. Data
 
