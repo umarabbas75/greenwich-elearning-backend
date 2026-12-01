@@ -9,6 +9,14 @@ decisions in section 1 are defaults I picked; confirm or change them before
 building. The chapter quiz version is in
 [quiz-developmental-feedback.md](quiz-developmental-feedback.md).
 
+> **Decision changed, 1 Dec 2026: there is no "Show answer".** After reviewing
+> the test course, the user ruled that learners must work every activity out
+> themselves: showing the answer let them skip the learning. Removed from all
+> five types (frontend `ce3eb1f`). Nobody gets stuck without it: a wrong check
+> marks and explains the learner's own picks, and "Try again" keeps the right
+> ones. Mentions of "Show answer" / "reveal" below are history (decisions 1, 2
+> and 8 and rule 4 no longer apply).
+
 **Goal:** after a learner checks a lesson activity, tell them *why* their answer
 is right or wrong and link the lesson to review. No more bare "Not quite — try
 again", and no more dead ends.
@@ -24,16 +32,16 @@ again", and no more dead ends.
 - **Admin:** SectionModal has a "Learner feedback" section for Visual activity and
   Match & Learn (`ActivityFeedbackFields.tsx`), reusing the quiz form's
   `FeedbackEntryEditor` and lesson picker.
-- **Learner:** `ActivityFeedbackCard.tsx` (built on the quiz's `AnswerFeedback`) and
-  `useActivityReveal`; `lib/course/activity-feedback.ts` builds what it shows.
+- **Learner:** `ActivityFeedbackCard.tsx` (built on the quiz's `AnswerFeedback`);
+  `lib/course/activity-feedback.ts` builds what it shows.
   Visual activity marks the learner's picks and explains each. Match & Learn
   checks the board when it is full, marks placements, explains the right ones
   only (an item's why names where it belongs), and its pop-ups are gone; the
-  footer says "Placed X/N". Both offer "Try again" (keeps right answers) and,
-  after 2 wrong checks, "Show answer", which fills the answer in so Submit works.
+  footer says "Placed X/N". Both offer "Try again" (keeps right answers). (A
+  "Show answer" after 2 wrong checks was built, then removed on 1 Dec.)
   Review links open in the quiz's `ReviewLessonSheet` beside the activity.
 - **Phase 2, Ordering:** a wrong check marks each step's place and explains the
-  steps in the right place only; Show answer puts them in order. Checking the
+  steps in the right place only. Checking the
   same order twice isn't a new try. Admin: optional note per step plus
   right/wrong text, after the step editor.
 - Review links resolve in a pinned learner's own version tree; live learners get
@@ -45,8 +53,8 @@ again", and no more dead ends.
   (it opened empty before, and a save could wipe them).
 - **Phase 3, embedded multiple choice:** new node attributes `optionFeedback`
   (plain text per option) and `review` (lesson id). A wrong pick is marked and
-  explained without showing the right option; after two different wrong picks,
-  Show answer, which also counts the block as done. The backend resolves the
+  explained without showing the right option; the learner tries again until
+  they pick it, which counts the block as done. The backend resolves the
   blocks' lesson links for learners (`embeddedMcqReviewIds`, bounded and
   never failing the request). A lesson opened in the review side panel reports
   no progress, so its questions can't tick off the page's.
@@ -107,17 +115,16 @@ reveal before a pass). Instead:
 3. **No select-all loophole:** the visual activity only lets a learner pick as many
    options as are right, so ticking everything can't hand over the key. (The
    quiz's `tickedEveryOption` guard isn't needed here.)
-4. **After 2 wrong checks:** a "Show answer" button appears. A reveal fills in the
-   right answer, shows the "why" for each right option/item, and the `correct`
-   text. Submit then works.
+4. **No "Show answer"** (changed 1 Dec 2026): the learner keeps trying. "Try
+   again" keeps the parts they got right, so they always get there, and Submit
+   works once the answer is right.
 5. **Right answer:** "Correct", the whys of the picks, the `correct` text ("to
    strengthen your understanding"), and the review link if set.
 6. **Reopening a completed activity:** answer filled in, as now, with the `correct`
    text.
 
-The wrong-check count lives in page state, so it starts over whenever the learner
-leaves the lesson (the page remounts on every lesson change) or reloads. That only
-costs them two more tries, so it's fine.
+Checked answers are remembered in page state only to avoid logging the same
+attempt twice; they start over when the learner leaves the lesson or reloads.
 
 ## 3. Data
 
@@ -165,7 +172,7 @@ New attributes on the `mcq` node, rendered as `data-*` like the existing ones:
 | `optionFeedback` | `data-option-feedback` (JSON) | `{ "<optionId>": "plain text why" }` |
 | `review` | `data-review` | section id of the lesson to review |
 
-The existing `explanation` becomes the text for a right answer and for a reveal. It
+The existing `explanation` becomes the text for a right answer. It
 used to show after any check, so old explanations that name the answer stop leaking
 on a wrong try. Missing attributes parse as empty, so old lessons keep working.
 
