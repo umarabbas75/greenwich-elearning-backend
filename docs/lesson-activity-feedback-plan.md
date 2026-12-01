@@ -2,7 +2,7 @@
 
 **Status:** phases 0–3 built (29–30 Nov 2026): Match & Learn, Visual
 activity, Ordering, Matching and the embedded multiple-choice block (see
-"Built" below). The duplicate-id lessons still need re-saving (§1a). Phase 4
+"Built" below). The duplicate item ids (§1a) were fixed in prod on 1 Dec 2026. Phase 4
 (server-side checks and records) not started. Plan written 28 Nov 2026. Built on the research in
 [lesson-activity-feedback-research.md](lesson-activity-feedback-research.md). The
 decisions in section 1 are defaults I picked; confirm or change them before
@@ -277,7 +277,7 @@ ignores it.
 - The feedback ships in the learner payload, so all the whys are visible in dev
   tools. The answer keys already are; fine for practice.
 - A review link can point into a locked chapter, the same gap as quizzes.
-- Three Match & Learn lessons share item ids (§1a). Re-save them before writing
-  their feedback.
+- The three Match & Learn lessons that shared item ids (§1a) were fixed on 1 Dec
+  2026 (second copy of `item-3` renamed); none are left.
 - A reveal means a completed activity no longer proves mastery. Phase 4 is the fix
   if that ever matters.
